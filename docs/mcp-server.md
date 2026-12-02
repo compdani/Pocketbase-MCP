@@ -89,13 +89,19 @@ validated before any route is added, and a failed validation leaves nothing
 half-installed. A startup log line (without credentials) reports the owner,
 endpoints, accepted collections and manifest revision.
 
-### What every OAuth mode serves
+### MCP OAuth discovery
+
+When OAuth is enabled for the mount, clients discover the issuer in two steps.
 
 - `401` from `/mcp` carries
   `WWW-Authenticate: Bearer resource_metadata="<base>/.well-known/oauth-protected-resource<mcp path>"`.
 - `/.well-known/oauth-protected-resource` (plus the MCP-path form) names the
   issuer.
-- Authorization-server metadata advertises S256 PKCE.
+
+Clients then fetch authorization-server metadata from that issuer. The native
+and module issuers advertise S256 PKCE and include `registration_endpoint`
+when Dynamic Client Registration is enabled. See the
+[deployment checks](operations.md#dynamic-client-registration-across-hosts).
 
 ### ChatGPT compatibility
 

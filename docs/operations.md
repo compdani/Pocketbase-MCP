@@ -43,6 +43,53 @@ and don't commit that change.
    [verification/MILESTONE-3-REPORT.md](../verification/MILESTONE-3-REPORT.md)),
    and one self-registering client such as Claude Code.
 
+## Dynamic Client Registration across hosts
+
+For a fork deployment where one app serves `/mcp` and another hosts sign-in,
+both apps use the same database and auth collection. Enable the collection's
+OAuth2 server and Dynamic Registration. Set **Sign-in app URL** to the public
+base URL of the identity app. On the MCP app, mount the `pbpostgress` adapter
+with `OAuth.Mode` set to `native`, select that collection with
+`OAuth.Collection` or `Auth.Collection`, and set `OAuth.PublicBaseURL` to the
+public base URL of the MCP app.
+
+If **Allowed redirect hosts** is populated, include the client's callback
+hostname. For Slackbot, use `oauth2.slack.com` for its callback at
+`https://oauth2.slack.com/external/auth/callback`. In Slack, enter the full MCP
+URL ending in `/mcp`, select **Dynamic Client Registration**, and leave the
+optional identity fields blank. Slack uses those fields after authentication.
+[Slack MCP setup](https://docs.slack.dev/ai/slackbot-mcp-client/)
+and [callback requirements](https://docs.slack.dev/reference/methods/apps.manifest.create/).
+
+### Verify after deployment
+
+Set these values to the public URLs and auth collection for your deployment.
+These requests check discovery without creating a client.
+
+```sh
+mcp_base=https://property.example.com
+identity_base=https://identity.example.com
+issuer_path=/api/collections/users/oauth2-server
+
+curl -si -X POST "$mcp_base/mcp" \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"discovery-check","version":"1"}}}'
+curl -si "$mcp_base/.well-known/oauth-protected-resource/mcp"
+curl -si "$identity_base/.well-known/oauth-authorization-server$issuer_path"
+```
+
+| Check | Expected result | If it differs |
+|---|---|---|
+| Unauthenticated MCP request | `401` with `WWW-Authenticate: Bearer resource_metadata="…"` pointing to protected-resource metadata on the MCP host | Check the deployed mount's OAuth mode and whether the proxy forwards the header. |
+| Protected-resource metadata | `200` with `resource` equal to the full MCP URL and `authorization_servers` containing the identity base plus `issuer_path` | A `404` indicates a missing discovery route or proxy mapping. If the host is wrong, check **Sign-in app URL** and any `OAuth.IssuerBaseURL` override. |
+| Authorization-server metadata | `200` with the same `issuer`, a `registration_endpoint` on the identity host, and `S256` PKCE support | If `registration_endpoint` is missing, check Dynamic Registration on the advertised auth collection. A legacy root discovery document may describe a separate manual OAuth flow. |
+
+Once these checks pass, connect a test account in the client and run a read
+tool. If registration rejects the callback, verify its hostname against the
+issuer's allowed list and check for `429` responses from registration rate
+limiting.
+
 ## Chat providers
 
 Managed chat providers add three private collections (`_mcpChatProviders`,
