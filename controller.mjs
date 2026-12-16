@@ -110,6 +110,21 @@ function contextOf(raw) {
     summarizedAt: typeof raw.summarizedAt === 'string' ? raw.summarizedAt : '',
     compacting: raw.compacting === true,
     canCompact: raw.canCompact === true,
+    ...toolUsageOf(raw.tools),
+  };
+}
+
+/** The tool surface of a context status, as `{ tools }`, or nothing. */
+function toolUsageOf(raw) {
+  if (!raw || typeof raw !== 'object') return {};
+  const count = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
+  return {
+    tools: {
+      offered: count(raw.offered),
+      available: count(raw.available),
+      tokens: count(raw.tokens),
+      discovery: raw.discovery === true,
+    },
   };
 }
 
@@ -411,6 +426,7 @@ export class ChatController extends EventTarget {
     editor = null,
     sync = {},
     context = null,
+    toolHints = null,
   } = {}) {
     super();
     if (!client) throw new TypeError('ChatController requires a client');
@@ -421,6 +437,10 @@ export class ChatController extends EventTarget {
       throw new TypeError('ChatController context must be a function');
     }
     this._context = context ?? null;
+    if (toolHints !== null && toolHints !== undefined && typeof toolHints !== 'function') {
+      throw new TypeError('ChatController toolHints must be a function');
+    }
+    this._toolHints = toolHints ?? null;
 
     this._client = client;
     this._reconnect = {
@@ -1731,7 +1751,18 @@ export class ChatController extends EventTarget {
       this._sends -= 1;
       if (this._sends === 0 && this._state.sending) this._set({ sending: false });
     };
-    const pending = this._send(text, { ...opts, context });
+    // Tool hints are read now too, for the same reason. Unlike the context
+    // they only go to a server known to take them: they are suggestions, and
+    // an older server would refuse the whole send over them.
+    let toolHints = opts.toolHints;
+    if (toolHints === undefined && features?.toolHints === true && this._toolHints) {
+      try {
+        toolHints = this._toolHints() ?? undefined;
+      } catch {
+        toolHints = undefined;
+      }
+    }
+    const pending = this._send(text, { ...opts, context, toolHints });
     pending.then(done, done);
     return this._track(pending);
   }
@@ -1751,7 +1782,7 @@ export class ChatController extends EventTarget {
     }
   }
 
-  async _send(text, { model, provider, effort, attachments, context } = {}) {
+  async _send(text, { model, provider, effort, attachments, context, toolHints } = {}) {
     const conversationId = this._state.activeConversationId;
     if (!conversationId) {
       throw new Error('ChatController.send() requires an open conversation');
@@ -1816,6 +1847,7 @@ export class ChatController extends EventTarget {
           effort,
           attachments: attachmentIds.length > 0 ? attachmentIds : undefined,
           context: turnContext ?? undefined,
+          toolHints: this._state.features?.toolHints === true ? toolHints ?? undefined : undefined,
           idempotencyKey,
         });
         break;
