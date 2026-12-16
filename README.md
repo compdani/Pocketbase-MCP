@@ -7,11 +7,12 @@ runs in browsers and in Node 22 using only standard web APIs.
 ## Install
 
 ```sh
-npm install https://codeload.github.com/compdani/pocketbase-mcp-chat-client/tar.gz/refs/tags/v0.1.9
+npm install https://codeload.github.com/compdani/pocketbase-mcp-chat-client/tar.gz/refs/tags/v0.1.10
 ```
 
-Chat client v0.1.9 is compatible with the existing PocketBase MCP backend
-v0.1.8; no backend upgrade is required.
+Chat client v0.1.10 works with PocketBase MCP backend v0.1.8 and later. Tool
+hints and `listTools` need backend v0.3.0 with `ToolHints` on; against an
+older server they are simply not sent.
 
 ## Usage
 
