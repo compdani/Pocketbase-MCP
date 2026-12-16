@@ -31,6 +31,21 @@ public protocol ChatTransport: Sendable {
         context: [String: JSONValue]?,
         idempotencyKey: String?
     ) async throws -> ChatSubmitResult
+    /// `submitTurn` with tool suggestions. The default implementation drops
+    /// the hints, so an existing transport keeps working.
+    func submitTurn(
+        _ conversationId: String,
+        text: String,
+        provider: String?,
+        model: String?,
+        effort: String?,
+        attachments: [String]?,
+        context: [String: JSONValue]?,
+        toolHints: ChatToolHints?,
+        idempotencyKey: String?
+    ) async throws -> ChatSubmitResult
+    /// `GET /tools`. The default implementation throws `not_found`.
+    func listTools(query: String?, limit: Int?) async throws -> [ChatToolSummary]
     func getTurn(_ id: String) async throws -> ChatTurn
     func cancelTurn(_ id: String) async throws -> ChatTurn
     func getProposal(_ id: String) async throws -> ChatProposal
@@ -112,6 +127,33 @@ public extension ChatTransport {
             context: context,
             idempotencyKey: idempotencyKey
         )
+    }
+
+    func submitTurn(
+        _ conversationId: String,
+        text: String,
+        provider: String?,
+        model: String?,
+        effort: String?,
+        attachments: [String]?,
+        context: [String: JSONValue]?,
+        toolHints: ChatToolHints?,
+        idempotencyKey: String?
+    ) async throws -> ChatSubmitResult {
+        try await submitTurn(
+            conversationId,
+            text: text,
+            provider: provider,
+            model: model,
+            effort: effort,
+            attachments: attachments,
+            context: context,
+            idempotencyKey: idempotencyKey
+        )
+    }
+
+    func listTools(query: String?, limit: Int?) async throws -> [ChatToolSummary] {
+        throw ChatApiError(status: 404, code: "not_found", message: "This transport doesn't list tools.")
     }
 
     func decideProposal(
@@ -436,6 +478,22 @@ public final class ChatClient: ChatTransport, Sendable {
         )
     }
 
+    /// `GET /tools`: the caller's tools (no schemas), by name, or ranked for
+    /// `query`, best first.
+    public func listTools(query: String? = nil, limit: Int? = nil) async throws -> [ChatToolSummary] {
+        var items: [URLQueryItem] = []
+        if let query, !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            items.append(URLQueryItem(name: "q", value: query.trimmingCharacters(in: .whitespaces)))
+        }
+        if let limit { items.append(URLQueryItem(name: "limit", value: String(limit))) }
+        var components = URLComponents()
+        components.queryItems = items.isEmpty ? nil : items
+        let suffix = components.percentEncodedQuery.map { "?\($0)" } ?? ""
+        struct Envelope: Decodable { let tools: [ChatToolSummary]? }
+        let envelope = try await requestJSON(Envelope.self, method: "GET", path: "/tools" + suffix)
+        return envelope.tools ?? []
+    }
+
     /// `POST /conversations/{id}/compact`
     public func compactConversation(_ id: String) async throws -> ChatCompactResult {
         try await requestJSON(
@@ -484,6 +542,33 @@ public final class ChatClient: ChatTransport, Sendable {
         context: [String: JSONValue]? = nil,
         idempotencyKey: String? = nil
     ) async throws -> ChatSubmitResult {
+        try await submitTurn(
+            conversationId,
+            text: text,
+            provider: provider,
+            model: model,
+            effort: effort,
+            attachments: attachments,
+            context: context,
+            toolHints: nil,
+            idempotencyKey: idempotencyKey
+        )
+    }
+
+    /// `POST /conversations/{id}/turns` with tool suggestions. `toolHints` is
+    /// sent only when it names something; only a server reporting
+    /// `features.toolHints` accepts it.
+    public func submitTurn(
+        _ conversationId: String,
+        text: String,
+        provider: String? = nil,
+        model: String? = nil,
+        effort: String? = nil,
+        attachments: [String]? = nil,
+        context: [String: JSONValue]? = nil,
+        toolHints: ChatToolHints?,
+        idempotencyKey: String? = nil
+    ) async throws -> ChatSubmitResult {
         let key = (idempotencyKey?.isEmpty == false) ? idempotencyKey! : newIdempotencyKey()
         var dict: [String: JSONValue] = ["text": .string(text)]
         if let provider, !provider.isEmpty { dict["provider"] = .string(provider) }
@@ -494,6 +579,9 @@ public final class ChatClient: ChatTransport, Sendable {
         }
         if let context {
             dict["context"] = .object(context)
+        }
+        if let hints = toolHints?.normalized {
+            dict["toolHints"] = hints.jsonValue
         }
 
         struct SubmitEnvelope: Decodable {
