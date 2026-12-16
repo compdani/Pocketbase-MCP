@@ -190,16 +190,16 @@ The root module and the submodules (`auth/stockoauth`, `adapters/pocketbase`,
    `replace` for this repo goes in a submodule's `go.mod`: Go ignores a
    dependency's replaces, so another module would fail to build.
 2. Run the tests above, then commit.
-3. `sh scripts/release-tags.sh v0.2.0` checks the requires and creates the tags
-   `v0.2.0`, `auth/stockoauth/v0.2.0`, `adapters/pocketbase/v0.2.0` and
-   `adapters/pbpostgress/v0.2.0` on that commit. It prints the push command.
+3. `sh scripts/release-tags.sh v0.3.0` checks the requires and creates the tags
+   `v0.3.0`, `auth/stockoauth/v0.3.0`, `adapters/pocketbase/v0.3.0` and
+   `adapters/pbpostgress/v0.3.0` on that commit. It prints the push command.
    Stop if the script fails; no release tags have been created. Chain the
    script and pushes with `&&` so a failed check also stops the pushes:
 
    ```sh
-   sh scripts/release-tags.sh v0.2.0 &&
+   sh scripts/release-tags.sh v0.3.0 &&
      git push origin master &&
-     git push origin v0.2.0 auth/stockoauth/v0.2.0 adapters/pocketbase/v0.2.0 adapters/pbpostgress/v0.2.0
+     git push origin v0.3.0 auth/stockoauth/v0.3.0 adapters/pocketbase/v0.3.0 adapters/pbpostgress/v0.3.0
    ```
 4. After pushing, `GOWORK=off go mod tidy` in each submodule records the
    root's checksum in its `go.sum` (a follow-up commit).
@@ -211,19 +211,20 @@ of a git repository:
 
 1. Set `frontend/client/package.json`'s `version` to the release version and
    commit.
-2. `scripts/release-chat-client.sh v0.1.9` checks the version and the tests,
+2. `scripts/release-chat-client.sh v0.1.10` checks the version and the tests,
    splits the client's history out (`git subtree split`), tags the split
-   commit `chat-client/v0.1.9` and prints the push command for
+   commit `chat-client/v0.1.10` and prints the push command for
    `github.com/compdani/pocketbase-mcp-chat-client` (`MIRROR` overrides it).
    It pushes nothing.
 3. Hosts install the tagged package:
 
    ```sh
-   npm install https://codeload.github.com/compdani/pocketbase-mcp-chat-client/tar.gz/refs/tags/v0.1.9
+   npm install https://codeload.github.com/compdani/pocketbase-mcp-chat-client/tar.gz/refs/tags/v0.1.10
    ```
 
-Chat client v0.1.9 is compatible with backend v0.1.8; a client update does
-not require a backend release.
+Chat client v0.1.10 works with backend v0.1.8 and later; its tool hints and
+`listTools` need backend v0.3.0 with `ToolHints` on, and are skipped on a
+server that doesn't report `features.toolHints`.
 
 **The Swift chat package** (`frontend/swift`, `PocketBaseMCPChat`) is versioned
 and released the same way through its mirror repository
@@ -231,9 +232,9 @@ and released the same way through its mirror repository
 `Package.swift` at the repository root:
 
 1. Set `frontend/swift/VERSION` to the release version and commit.
-2. `scripts/release-chat-swift.sh v0.1.0` checks the version and runs
+2. `scripts/release-chat-swift.sh v0.1.1` checks the version and runs
    `swift test --package-path frontend/swift`, splits `frontend/swift` with
-   `git subtree split`, tags the split commit `chat-swift/v0.1.0`, and prints
+   `git subtree split`, tags the split commit `chat-swift/v0.1.1`, and prints
    the push command (`MIRROR` overrides it). It pushes nothing.
 
 **Message size on the fork.** A chat message (and any other stored JSON

@@ -64,8 +64,8 @@ migrations.
   `catalog.Store`, the frontend and the parity suite. Release v0.1.6 with the
   submodule tags first.
 
-- **PocketBase adapter on the compdani/PocketBase fork** (branch
-  `feature/tool-discovery`, unreleased): `adapters/pocketbase` and the stock
+- **PocketBase adapter on the compdani/PocketBase fork** (released in
+  v0.3.0): `adapters/pocketbase` and the stock
   example require compdani/PocketBase v0.1.0 (upstream v0.43.0) through a
   `replace`, use its OAuth2 server (native mode; `module` is refused and
   `Adapter.Provider()` is gone), and offer an optional **MCP Models** page in
@@ -74,8 +74,8 @@ migrations.
   Still to do: try a real ChatGPT and Claude Code connection against the
   fork's OAuth2 server, and the settings page in a real browser.
 
-- **Chat v1.5: tool discovery and tool hints** (branch
-  `feature/tool-discovery`, unreleased): `RunnerConfig.ToolDiscovery` offers a
+- **Chat v1.5: tool discovery and tool hints** (released in backend v0.3.0,
+  chat client v0.1.10, Swift package v0.1.1): `RunnerConfig.ToolDiscovery` offers a
   large tool surface progressively (pinned, suggested, recently used and
   BM25-preloaded tools plus a `find_tools` meta tool, append-only within a
   turn), `chat.ToolRanker` for a host's semantic or hybrid ranking, per-turn
