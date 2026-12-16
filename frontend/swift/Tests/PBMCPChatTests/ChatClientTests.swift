@@ -130,6 +130,43 @@ struct ChatClientTests {
         ]))
     }
 
+    @Test("submitTurn sends tool hints only when they name something; listTools ranks")
+    func toolHintsAndListTools() async throws {
+        final class Box: @unchecked Sendable {
+            let lock = NSLock()
+            var urls: [String] = []
+            var bodies: [JSONValue] = []
+        }
+        let box = Box()
+        let (session, stubId) = StubURLProtocol.makeSession { req, body in
+            box.lock.lock()
+            box.urls.append(req.url!.absoluteString)
+            if let body, let json = try? JSONDecoder().decode(JSONValue.self, from: body) {
+                box.bodies.append(json)
+            }
+            box.lock.unlock()
+            if req.httpMethod == "GET" {
+                let tools = JSONValue.object(["tools": .array([.object(["name": .string("delete_orders"), "score": .number(2.5)])])])
+                return makeEncodableResponse(url: req.url!, value: tools)
+            }
+            return makeEncodableResponse(url: req.url!, status: 202, value: ChatSubmitResult(turn: testTurn(.queued), created: true))
+        }
+        defer { StubURLProtocol.unregister(id: stubId) }
+
+        let client = ChatClient(baseURL: URL(string: "https://api.test")!, getToken: { "t" }, session: session)
+        _ = try await client.submitTurn("c1", text: "a", toolHints: ChatToolHints(tools: [" fetch_orders ", "fetch_orders", ""], topics: ["coupons"]))
+        _ = try await client.submitTurn("c1", text: "b", toolHints: ChatToolHints(tools: ["  "]))
+        #expect(box.bodies[0] == .object([
+            "text": .string("a"),
+            "toolHints": .object(["tools": .array([.string("fetch_orders")]), "topics": .array([.string("coupons")])]),
+        ]))
+        #expect(box.bodies[1] == .object(["text": .string("b")]))
+
+        let tools = try await client.listTools(query: " delete order ", limit: 5)
+        #expect(tools == [ChatToolSummary(name: "delete_orders", score: 2.5)])
+        #expect(box.urls.last == "https://api.test/api/mcp/chat/v1/tools?q=delete%20order&limit=5")
+    }
+
     @Test("streamTurn sends Last-Event-ID on resume, parses events, reports heartbeats, and rejects bad version")
     func streamTurnBehavior() async throws {
         final class Box: @unchecked Sendable {

@@ -4,7 +4,7 @@
 #   scripts/release-tags.sh v0.1.6
 #
 # Go resolves a submodule from its own tag (adapters/pocketbase/v0.1.6), and each
-# submodule's go.mod requires the root (and stockoauth) at the release version,
+# submodule's go.mod requires the root at the release version,
 # so all tags go on the same commit. The script refuses a dirty tree or a
 # go.mod that requires another version, creates the tags locally, and prints
 # the push command. It pushes nothing.
@@ -26,7 +26,6 @@ submodules="auth/stockoauth adapters/pocketbase adapters/pbpostgress"
 # What each submodule must require at the release version.
 requires() {
 	case "$1" in
-	adapters/pocketbase) echo "github.com/compdani/pocketbase-mcp github.com/compdani/pocketbase-mcp/auth/stockoauth" ;;
 	*) echo "github.com/compdani/pocketbase-mcp" ;;
 	esac
 }

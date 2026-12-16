@@ -213,6 +213,12 @@ type RunnerConfig struct {
 	// leaves conversations untitled until a user renames them. When its Model
 	// is nil and Router implements TitleRouter, the router picks the model.
 	Titles *TitleConfig
+	// ToolDiscovery turns on progressive tool disclosure (see
+	// ToolDiscoveryConfig): a caller with many tools gets a small loaded set
+	// and a find_tools meta tool instead of every schema on every request.
+	// Nil offers every tool, as before. TurnSetup.ToolDiscovery can turn it
+	// off or on for one turn.
+	ToolDiscovery *ToolDiscoveryConfig
 }
 
 // Runner executes turns against a provider and a tool executor.
@@ -311,6 +317,8 @@ type turnJob struct {
 	usageSeen    bool
 	shrink       float64
 	retriedStep  int
+	// toolUsage is the last request's tool surface, for ContextStatus.
+	toolUsage ToolUsage
 }
 
 // NewRunner validates cfg, fills defaults and returns a runner.
@@ -508,6 +516,10 @@ type SubmitOptions struct {
 	// StoreContext stores Context on the user message (PartContext) and
 	// gives Setup the conversation's earlier contexts.
 	StoreContext bool
+	// ToolHints are the browser's tool suggestions for the turn. Like
+	// Context they are untrusted: they can load and name tools the caller
+	// already has, nothing more. They are never stored.
+	ToolHints ToolHints
 }
 
 // SubmitWithOptions is the option-taking form of Submit. It exists because a
@@ -556,6 +568,7 @@ func (r *Runner) SubmitWithOptions(ctx context.Context, owner OwnerKey, conversa
 		ContextWindow:      r.windowFor(resolved),
 		Identity:           opts.Identity,
 		EarlierContexts:    r.earlierContexts(ctx, owner, conversationID, opts.StoreContext),
+		ToolHints:          opts.ToolHints,
 	})
 	if err != nil {
 		return Turn{}, false, err
@@ -613,7 +626,7 @@ func (r *Runner) SubmitWithOptions(ctx context.Context, owner OwnerKey, conversa
 		providerID:     resolved.Choice.Provider,
 		model:          resolved.Model,
 		effort:         effort,
-		tools:          filterTools(opts.Tools, settings.tools),
+		tools:          r.turnTools(opts.Tools, owner, conversationID, opts.Text, settings),
 		deadline:       opts.Deadline,
 		settings:       settings,
 		resolved:       resolved,
@@ -1490,7 +1503,22 @@ func (r *Runner) buildRequest(ctx context.Context, j *turnJob) (provider.Request
 			return provider.Request{}, err
 		}
 	}
-	overhead := estimateText(j.settings.system) + estimateToolDefs(defs)
+	system := j.settings.system
+	if surface := surfaceOf(j.tools); surface != nil {
+		if note := surface.suggestionNote(); note != "" {
+			if system != "" {
+				system += "\n\n"
+			}
+			system += note
+		}
+		available, engaged := surface.usage()
+		j.toolUsage = ToolUsage{Offered: len(defs), Available: available, Discovery: engaged}
+	} else {
+		j.toolUsage = ToolUsage{Offered: len(defs), Available: len(defs)}
+	}
+	toolTokens := estimateToolDefs(defs)
+	j.toolUsage.Tokens = toolTokens
+	overhead := estimateText(system) + toolTokens
 	messages, tokens, err := r.history(ctx, j, overhead)
 	if err != nil {
 		return provider.Request{}, err
@@ -1500,7 +1528,7 @@ func (r *Runner) buildRequest(ctx context.Context, j *turnJob) (provider.Request
 	j.usageSeen = false
 	return provider.Request{
 		Model:             j.model,
-		System:            j.settings.system,
+		System:            system,
 		Messages:          messages,
 		Tools:             defs,
 		MaxOutputTokens:   j.settings.maxOutputTokens,

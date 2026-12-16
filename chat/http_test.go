@@ -186,6 +186,10 @@ type fixtureOptions struct {
 	// summaries on.
 	contextWindow int
 	compaction    bool
+	// toolHints accepts toolHints and serves GET /tools; toolDiscovery sets
+	// RunnerConfig.ToolDiscovery.
+	toolHints     bool
+	toolDiscovery *ToolDiscoveryConfig
 }
 
 // apiFixture wires a real handler behind an httptest server, with the same
@@ -216,6 +220,7 @@ func newFixture(t *testing.T, opts fixtureOptions) *apiFixture {
 	}
 	runnerCfg := RunnerConfig{Store: store, Provider: prov, Model: "model-a", Router: opts.router, Setup: opts.setup}
 	runnerCfg.ContextWindow = opts.contextWindow
+	runnerCfg.ToolDiscovery = opts.toolDiscovery
 	if opts.compaction {
 		runnerCfg.Compaction = &CompactionConfig{}
 	}
@@ -258,6 +263,7 @@ func newFixture(t *testing.T, opts fixtureOptions) *apiFixture {
 		Imports:                   opts.imports,
 		AcceptOtherImages:         opts.otherImages,
 		MaxContextBytes:           opts.maxContext,
+		ToolHints:                 opts.toolHints,
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

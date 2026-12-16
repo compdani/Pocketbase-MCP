@@ -41,6 +41,10 @@ type TurnInput struct {
 	// at most MaxEarlierContexts, from the last messages the runner reads.
 	// They came from the browser like Context, so treat them the same way.
 	EarlierContexts []json.RawMessage
+	// ToolHints are the browser's tool suggestions for this turn (see
+	// ToolHints), already bounded but not checked against the caller's
+	// tools. Untrusted like Context. TurnSetup.ToolHints replaces them.
+	ToolHints ToolHints
 }
 
 // MaxEarlierContexts bounds TurnInput.EarlierContexts.
@@ -107,6 +111,18 @@ type TurnSetup struct {
 	// offered (and may be called) only when Tools(name) is true. It can only
 	// hide tools the caller already has, never add one.
 	Tools func(name string) bool
+	// ToolDiscovery turns progressive tool disclosure off (false) or on
+	// (true, with RunnerConfig.ToolDiscovery or the defaults) for this turn.
+	// Nil keeps the runner's setting.
+	ToolDiscovery *bool
+	// SuggestTools names tools the host suggests for this turn, typically
+	// from the screen the context names. They are loaded first when
+	// discovery is on and named to the model either way. Like Tools it can't
+	// add a tool: a name the caller doesn't have is ignored.
+	SuggestTools []string
+	// ToolHints, when set, replaces the browser's hints (TurnInput.ToolHints),
+	// for a host that filters or rewrites them. An empty value drops them.
+	ToolHints *ToolHints
 }
 
 // TurnRefusedError is a Setup refusal whose message is safe to show the user.
@@ -158,6 +174,12 @@ type turnSettings struct {
 	contextWindow      int
 	parallelToolCalls  *bool
 	tools              func(name string) bool
+	// discovery is the turn's disclosure config, nil when it is off.
+	discovery *ToolDiscoveryConfig
+	// suggest are the host's then the browser's suggested tool names;
+	// topics are the browser's search topics.
+	suggest []string
+	topics  []string
 }
 
 // settingsFor runs the Setup hook, if any, and fills every unset value from
@@ -185,7 +207,22 @@ func (r *Runner) settingsFor(ctx context.Context, in TurnInput) (turnSettings, e
 		contextWindow:      setup.ContextWindow,
 		parallelToolCalls:  setup.ParallelToolCalls,
 		tools:              setup.Tools,
+		discovery:          r.cfg.ToolDiscovery,
 	}
+	if setup.ToolDiscovery != nil {
+		switch {
+		case !*setup.ToolDiscovery:
+			s.discovery = nil
+		case s.discovery == nil:
+			s.discovery = &ToolDiscoveryConfig{}
+		}
+	}
+	hints := in.ToolHints
+	if setup.ToolHints != nil {
+		hints = *setup.ToolHints
+	}
+	s.suggest = append(append([]string(nil), setup.SuggestTools...), hints.Tools...)
+	s.topics = append([]string(nil), hints.Topics...)
 	if strings.TrimSpace(s.system) == "" {
 		s.system = r.cfg.System
 		if block := ContextBlock(in.Context); block != "" {
@@ -217,4 +254,22 @@ func (r *Runner) settingsFor(ctx context.Context, in TurnInput) (turnSettings, e
 		}
 	}
 	return s, nil
+}
+
+// turnTools builds a turn's executor: the caller's, narrowed by the Setup
+// hook's filter, then wrapped in the tool surface when discovery or
+// suggestions need it.
+func (r *Runner) turnTools(exec ToolExecutor, owner OwnerKey, conversationID, text string, s turnSettings) ToolExecutor {
+	exec = filterTools(exec, s.tools)
+	if exec == nil || (s.discovery == nil && len(s.suggest) == 0) {
+		return exec
+	}
+	query := text
+	if len(s.topics) > 0 {
+		query += "\n" + strings.Join(s.topics, "\n")
+	}
+	sticky := func(ctx context.Context) []string {
+		return r.recentToolNames(ctx, owner, conversationID)
+	}
+	return newToolSurface(exec, s.discovery, query, s.suggest, sticky)
 }

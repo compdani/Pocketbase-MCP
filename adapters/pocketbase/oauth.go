@@ -3,13 +3,13 @@ package pocketbase
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 
 	pbmcp "github.com/compdani/pocketbase-mcp"
-	"github.com/compdani/pocketbase-mcp/auth/stockoauth"
 )
 
 var oauthMountGuard sync.Map // key: app pointer + mount -> bool
@@ -17,12 +17,14 @@ var oauthMountGuard sync.Map // key: app pointer + mount -> bool
 // OAuthPlan returns the immutable registration plan computed at startup.
 func (a *Adapter) OAuthPlan() pbmcp.OAuthPlan { return a.plan }
 
-// Provider returns the module OAuth provider in module mode, else nil.
-func (a *Adapter) Provider() *stockoauth.Provider { return a.provider }
-
+// initOAuth plans MCP OAuth. The adapter requires the compdani/PocketBase
+// fork, whose auth collections can be OAuth2/OIDC servers, so it plans like
+// the pb-postgress adapter: auto means native, and module mode (the bundled
+// auth/stockoauth server) is rejected, because the fork already owns the
+// discovery routes that server would register.
 func (a *Adapter) initOAuth() error {
 	cfg := a.cfg
-	plan, err := pbmcp.BuildOAuthPlan(cfg, "stock", "")
+	plan, err := pbmcp.BuildOAuthPlan(cfg, "fork", "")
 	if err != nil {
 		return err
 	}
@@ -44,49 +46,50 @@ func (a *Adapter) initOAuth() error {
 	if !col.IsAuth() {
 		return fmt.Errorf("oauth: collection %q is not an auth collection", col.Name)
 	}
-	if !col.PasswordAuth.Enabled {
-		return fmt.Errorf("oauth: collection %q does not support password login (passwordAuth is disabled)", col.Name)
-	}
 	plan.Collection = col.Name
 	plan.CollectionID = col.Id
 	plan.Mount = mount
-	a.plan = plan
-	if plan.EffectiveMode == pbmcp.OAuthModeModule {
-		prov, err := stockoauth.New(a.app, stockoauth.Config{
-			AuthCollection:            col.Id,
-			PublicBaseURL:             cfg.PublicBase(),
-			MCPPath:                   mount,
-			AliasPaths:                cfg.AliasPaths,
-			LoginPath:                 cfg.OAuth.LoginPath,
-			TokenPath:                 cfg.OAuth.TokenPath,
-			UserinfoPath:              cfg.OAuth.UserinfoPath,
-			RegisterPath:              cfg.OAuth.RegisterPath,
-			TokenDuration:             cfg.OAuth.TokenDuration,
-			DisableRegistration:       cfg.OAuth.DisableRegistration,
-			RegistrationRedirectHosts: cfg.OAuth.RegistrationRedirectHosts,
-		})
-		if err != nil {
-			return err
+	if plan.EffectiveMode == pbmcp.OAuthModeNative {
+		if !col.OAuth2Server.Enabled {
+			return fmt.Errorf("oauth: native mode requires the OAuth2Server config of auth collection %q to be enabled, but it is disabled", col.Name)
 		}
-		a.provider = prov
 	}
+	a.plan = plan
 	a.app.Logger().Info("MCP OAuth startup report: "+a.plan.Report(), "acceptedCollections", a.cfg.EffectiveAuthCollections(), "manifestRevision", a.cfg.EffectiveManifest().Revision())
 	return nil
 }
 
+// registerOAuthRoutes in native/external mode adds ONLY MCP-facing
+// protected-resource discovery. It adds zero authorize/token/userinfo/
+// login/logout handlers, code collections, cleanup jobs or OAuth hooks:
+// the PocketBase fork's OAuth2 server owns those, including the root
+// authorization-server discovery.
 func (a *Adapter) registerOAuthRoutes(r *router.Router[*core.RequestEvent]) error {
 	if !a.plan.Enabled {
 		return nil
 	}
-	if a.provider != nil {
-		return a.provider.RegisterRoutes(r)
-	}
-	// External mode: only MCP-facing protected-resource discovery is added.
 	handler := func(e *core.RequestEvent) error {
 		base := a.cfg.PublicBaseFor(e.Request)
 		issuer := a.plan.ExternalIssuer
 		if issuer == "" {
-			issuer = base
+			if a.plan.EffectiveMode == pbmcp.OAuthModeNative {
+				// sign in on the configured app when several apps share the database
+				nativeBase := strings.TrimRight(a.cfg.OAuth.IssuerBaseURL, "/")
+				if nativeBase == "" {
+					if col, err := a.app.FindCachedCollectionByNameOrId(a.plan.Collection); err == nil {
+						nativeBase = col.OAuth2Server.IssuerBase()
+					}
+				}
+				if nativeBase == "" {
+					nativeBase = strings.TrimRight(a.app.Settings().Meta.AppURL, "/")
+				}
+				if nativeBase == "" {
+					nativeBase = strings.TrimRight(base, "/")
+				}
+				issuer = nativeBase + "/api/collections/" + a.plan.Collection + "/oauth2-server"
+			} else {
+				issuer = base
+			}
 		}
 		return e.JSON(http.StatusOK, pbmcp.ProtectedResourceMetadata(base, a.plan.Mount, []string{issuer}))
 	}

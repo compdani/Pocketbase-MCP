@@ -122,6 +122,12 @@ type ChatOptions struct {
 	// earlier contexts to the Setup hook (TurnInput.EarlierContexts). Use it
 	// for references a conversation accumulates. It needs TurnContext.
 	StoreContext bool
+	// ToolHints accepts "toolHints" on each turn (tool names and search
+	// topics the front end suggests for the user's screen) and serves
+	// GET <Prefix>/tools, the caller's tool catalog without schemas, for a
+	// tool picker. Hints only load and name tools the caller already has.
+	// Pair it with RunnerConfig.ToolDiscovery for large tool surfaces.
+	ToolHints bool
 	// Imports serves POST /conversations/actions/import for threads a browser kept
 	// (plain user and assistant text). Server-side imports use
 	// chat.ImportConversation with the store directly.
@@ -180,6 +186,7 @@ func (s *Server) ChatHandler(opts ChatOptions) (http.Handler, error) {
 		TurnContext:               opts.TurnContext,
 		MaxContextBytes:           opts.MaxContextBytes,
 		StoreContext:              opts.StoreContext,
+		ToolHints:                 opts.ToolHints,
 		Imports:                   opts.Imports,
 		MaxImportBytes:            opts.MaxImportBytes,
 		AcceptOtherImages:         opts.AcceptOtherImages,

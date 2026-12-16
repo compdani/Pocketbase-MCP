@@ -188,6 +188,12 @@ type HandlerConfig struct {
 	// MaxContextBytes bounds a turn's context, as sent. Zero means 16 KiB. It
 	// counts toward MaxBodyBytes too.
 	MaxContextBytes int
+	// ToolHints accepts "toolHints" on a turn submission (tool names and
+	// search topics the front end suggests; see ToolHints) and serves
+	// GET /tools, the caller's tool catalog without schemas, so a front end
+	// can offer a tool picker. False rejects a turn with hints and answers
+	// GET /tools with 404.
+	ToolHints bool
 	// AcceptOtherImages stores image formats beyond PNG, JPEG, GIF and WebP
 	// (OtherImageTypes: BMP, TIFF, ICO, HEIC, AVIF). A model that can't read
 	// one is told the file was omitted; the user can still download it.
@@ -504,6 +510,9 @@ func (h *handler) routes() *http.ServeMux {
 		{http.MethodGet, p + "/turns/{id}", h.getTurn},
 		{http.MethodGet, p + "/turns/{id}/events", h.turnEvents},
 		{http.MethodPost, p + "/turns/{id}/cancel", h.cancelTurn},
+	}
+	if h.cfg.ToolHints {
+		table = append(table, route{http.MethodGet, p + "/tools", h.listTools})
 	}
 	if h.cfg.Proposals != nil {
 		// The proposal endpoints only exist when a host can store proposals, so
@@ -864,6 +873,12 @@ type featuresView struct {
 	// Compaction is present when POST /conversations/{id}/compact can
 	// summarize a conversation.
 	Compaction bool `json:"compaction,omitempty"`
+	// ToolHints is present when turns accept toolHints and GET /tools
+	// lists the caller's tools.
+	ToolHints bool `json:"toolHints,omitempty"`
+	// ToolDiscovery is present when a large tool surface is offered
+	// progressively (find_tools), so hints also decide what loads first.
+	ToolDiscovery bool `json:"toolDiscovery,omitempty"`
 }
 
 type limitsView struct {
@@ -877,6 +892,10 @@ type limitsView struct {
 	AttachmentTypes       *[]string `json:"attachmentTypes,omitempty"`
 	// MaxContextBytes is only present when turns accept a page context.
 	MaxContextBytes int `json:"maxContextBytes,omitempty"`
+	// MaxToolHints and MaxToolHintTopics are only present when turns accept
+	// tool hints.
+	MaxToolHints      int `json:"maxToolHints,omitempty"`
+	MaxToolHintTopics int `json:"maxToolHintTopics,omitempty"`
 }
 
 type statusView struct {
@@ -945,6 +964,7 @@ type submitTurnRequest struct {
 	Effort      *string         `json:"effort"`
 	Attachments []string        `json:"attachments"`
 	Context     json.RawMessage `json:"context"`
+	ToolHints   *ToolHints      `json:"toolHints"`
 }
 
 // uploadView is the response body of every upload endpoint. The bytes are
@@ -1239,6 +1259,10 @@ func (h *handler) serveStatus(w http.ResponseWriter, r *http.Request) {
 	if h.cfg.TurnContext {
 		limits.MaxContextBytes = h.cfg.MaxContextBytes
 	}
+	if h.cfg.ToolHints {
+		limits.MaxToolHints = MaxToolHintNames
+		limits.MaxToolHintTopics = MaxToolHintTopics
+	}
 	if h.cfg.Uploads != nil {
 		limits.MaxUploadBytes = h.cfg.MaxUploadBytes
 		limits.MaxAttachmentsPerTurn = h.cfg.MaxAttachmentsPerTurn
@@ -1263,6 +1287,8 @@ func (h *handler) serveStatus(w http.ResponseWriter, r *http.Request) {
 			Context:           h.cfg.TurnContext,
 			ContextManagement: h.cfg.Runner.ContextManagement(r.Context()),
 			Compaction:        h.cfg.Runner.CompactionEnabled(),
+			ToolHints:         h.cfg.ToolHints,
+			ToolDiscovery:     h.cfg.Runner.ToolDiscoveryEnabled(),
 		},
 		Limits: limits,
 	})
@@ -1473,6 +1499,56 @@ func (h *handler) conversationContext(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, http.StatusOK, status)
 }
 
+// maxToolListLimit bounds GET /tools?limit=.
+const maxToolListLimit = 200
+
+type toolListView struct {
+	Tools []ToolSummary `json:"tools"`
+}
+
+// listTools serves GET /tools: the caller's tools, names and descriptions
+// only, sorted by name, or ranked for ?q= (best first, default 20). It lists
+// what the caller's executor offers; a Setup hook may still hide some of
+// them for a particular turn.
+func (h *handler) listTools(w http.ResponseWriter, r *http.Request) {
+	caller, ok := h.requireCaller(w, r)
+	if !ok {
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if utf8.RuneCountInString(q) > MaxToolHintChars {
+		h.writeError(w, http.StatusBadRequest, CodeInvalidRequest, msgInvalidRequest)
+		return
+	}
+	limit := 0
+	if q != "" {
+		limit = 20
+	}
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > maxToolListLimit {
+			h.writeError(w, http.StatusBadRequest, CodeInvalidRequest, msgInvalidRequest)
+			return
+		}
+		limit = n
+	}
+	var defs []provider.ToolDef
+	if caller.Tools != nil {
+		var err error
+		defs, err = caller.Tools.Tools(r.Context())
+		if err != nil {
+			h.writeError(w, http.StatusInternalServerError, CodeInternal, msgInternal)
+			return
+		}
+	}
+	tools, err := h.cfg.Runner.RankTools(r.Context(), defs, q, limit)
+	if err != nil {
+		h.writeError(w, http.StatusInternalServerError, CodeInternal, msgInternal)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, toolListView{Tools: tools})
+}
+
 type compactView struct {
 	Compacted        bool          `json:"compacted"`
 	Reason           string        `json:"reason,omitempty"`
@@ -1625,6 +1701,17 @@ func (h *handler) submitTurn(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var hints ToolHints
+	if req.ToolHints != nil {
+		if !h.cfg.ToolHints {
+			h.writeError(w, http.StatusBadRequest, CodeInvalidRequest, msgInvalidRequest)
+			return
+		}
+		if hints, ok = validToolHints(*req.ToolHints); !ok {
+			h.writeError(w, http.StatusBadRequest, CodeInvalidRequest, msgInvalidRequest)
+			return
+		}
+	}
 	idempotencyKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	// Return a previously created turn before resolving a provider or
 	// validating attachments. A retry after a lost response must not fail
@@ -1716,6 +1803,7 @@ func (h *handler) submitTurn(w http.ResponseWriter, r *http.Request) {
 		Identity:       caller.Identity,
 		Context:        turnContext,
 		StoreContext:   h.cfg.StoreContext,
+		ToolHints:      hints,
 		// gateConversation checked the caller may still use the target.
 		ConversationTarget: conv.Target,
 	})

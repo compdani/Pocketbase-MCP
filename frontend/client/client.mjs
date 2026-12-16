@@ -298,6 +298,21 @@ export class ChatClient {
   }
 
   /**
+   * GET /tools: the caller's tools (names and descriptions, no schemas),
+   * sorted by name, or ranked for `q`, best first. Served when the status
+   * reports `features.toolHints`; use it for a tool picker whose choices go
+   * back as `toolHints.tools`.
+   */
+  async listTools({ q, limit, signal } = {}) {
+    const params = new URLSearchParams();
+    if (typeof q === 'string' && q.trim() !== '') params.set('q', q.trim());
+    if (limit !== undefined && limit !== null) params.set('limit', String(limit));
+    const query = params.toString();
+    const result = await this._json('GET', query ? `/tools?${query}` : '/tools', { signal });
+    return { tools: Array.isArray(result?.tools) ? result.tools : [] };
+  }
+
+  /**
    * POST /conversations/{id}/compact: summarize the conversation's older
    * messages now. Answers `{ compacted, reason?, throughMessageId?, context }`.
    */
@@ -330,9 +345,12 @@ export class ChatClient {
    * ids returned by uploadFile(); the server re-validates every reference.
    * `context` is a plain object describing the user's page (route, selection,
    * editor revision); it is sent only when the server reports
-   * `features.context`, and the server rejects it otherwise.
+   * `features.context`, and the server rejects it otherwise. `toolHints`
+   * (`{ tools?, topics? }`) suggests tools for the turn; it is sent only
+   * when it names something, and only a server reporting `features.toolHints`
+   * accepts it.
    */
-  async submitTurn(conversationId, { text, provider, model, effort, attachments, context, idempotencyKey, signal } = {}) {
+  async submitTurn(conversationId, { text, provider, model, effort, attachments, context, toolHints, idempotencyKey, signal } = {}) {
     const key = idempotencyKey || newIdempotencyKey();
     const body = { text };
     if (provider !== undefined && provider !== '') body.provider = provider;
@@ -347,6 +365,8 @@ export class ChatClient {
       }
       body.context = context;
     }
+    const hints = toolHintsBody(toolHints);
+    if (hints) body.toolHints = hints;
     const result = await this._json('POST', `/conversations/${encodeSegment(conversationId)}/turns`, {
       body,
       signal,
@@ -590,4 +610,32 @@ export class ChatClient {
 
     return { lastSeq, terminal };
   }
+}
+
+/**
+ * Normalize tool hints for a turn body: trimmed, de-duplicated strings, or
+ * null when nothing is left. Bounds are the server's to enforce.
+ */
+function toolHintsBody(hints) {
+  if (hints === undefined || hints === null) return null;
+  if (typeof hints !== 'object' || Array.isArray(hints)) {
+    throw new TypeError('submitTurn toolHints must be an object');
+  }
+  const clean = (list, field) => {
+    if (list === undefined || list === null) return [];
+    if (!Array.isArray(list)) throw new TypeError(`submitTurn toolHints.${field} must be an array`);
+    const out = [];
+    for (const item of list) {
+      const value = typeof item === 'string' ? item.trim() : '';
+      if (value !== '' && !out.includes(value)) out.push(value);
+    }
+    return out;
+  };
+  const tools = clean(hints.tools, 'tools');
+  const topics = clean(hints.topics, 'topics');
+  if (tools.length === 0 && topics.length === 0) return null;
+  const body = {};
+  if (tools.length > 0) body.tools = tools;
+  if (topics.length > 0) body.topics = topics;
+  return body;
 }

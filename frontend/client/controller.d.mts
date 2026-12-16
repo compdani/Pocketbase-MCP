@@ -12,6 +12,8 @@ import type {
   ChatPart,
   ChatProposal,
   ChatSubmitResult,
+  ChatToolHints,
+  ChatToolUsage,
   ChatTurnFailure,
   ChatUpload,
   ProposalOutcomeStatus,
@@ -60,6 +62,13 @@ export interface ChatControllerOptions {
    * passed to send() wins. A send made before /status answered waits for it.
    */
   context?: (() => Record<string, unknown> | null | undefined | Promise<Record<string, unknown> | null | undefined>) | null;
+  /**
+   * Reads tool suggestions for each send (the screen's actions, tools the
+   * person picked). Called synchronously when send() is called, and only
+   * when the server reports `features.toolHints`; `toolHints` passed to
+   * send() wins.
+   */
+  toolHints?: (() => ChatToolHints | null | undefined) | null;
 }
 
 /** The host editor's current state, used to name the revision of a stale report. */
@@ -196,6 +205,8 @@ export interface ChatControllerContext {
   summarizedAt: string;
   compacting: boolean;
   canCompact: boolean;
+  /** The latest request's tool surface, once the server ran a turn here. */
+  tools?: ChatToolUsage;
 }
 
 export interface ChatDecideOptions {
@@ -325,6 +336,8 @@ export declare class ChatController extends EventTarget {
        * overrides the controller's `context` option.
        */
       context?: Record<string, unknown> | null | Promise<Record<string, unknown> | null | undefined>;
+      /** Tool suggestions for this send; overrides the `toolHints` option. */
+      toolHints?: ChatToolHints | null;
     },
   ): Promise<ChatSubmitResult | null>;
 

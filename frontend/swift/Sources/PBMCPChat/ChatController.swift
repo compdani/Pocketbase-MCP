@@ -254,6 +254,7 @@ public final class ChatController {
     private let idleTimeoutMs: Int
     private let syncOptions: ChatSyncOptions?
     private let contextProvider: (@Sendable () async throws -> [String: JSONValue]?)?
+    private let toolHintsProvider: (@Sendable () -> ChatToolHints?)?
 
     private var storageKey: ChatAccountKey?
     private var epoch: Int = 0
@@ -290,7 +291,8 @@ public final class ChatController {
         idleTimeoutMs: Int = ChatController.defaultIdleTimeoutMs,
         editor: (any ChatEditorAdapter)? = nil,
         sync: ChatSyncOptions? = ChatSyncOptions(),
-        context: (@Sendable () async throws -> [String: JSONValue]?)? = nil
+        context: (@Sendable () async throws -> [String: JSONValue]?)? = nil,
+        toolHints: (@Sendable () -> ChatToolHints?)? = nil
     ) throws {
         self.client = client
         self.reconnect = reconnect
@@ -298,6 +300,7 @@ public final class ChatController {
         self.editor = editor
         self.syncOptions = sync
         self.contextProvider = context
+        self.toolHintsProvider = toolHints
         self.storageKey = storageKey
         self.accountKey = try accountKeyOf(storageKey)
         self.state = ChatControllerState()
@@ -1676,8 +1679,12 @@ public final class ChatController {
         effort: String? = nil,
         attachments: [ChatAttachmentInput] = [],
         context explicitContext: [String: JSONValue]? = nil,
-        contextTask explicitContextTask: Task<[String: JSONValue]?, Error>? = nil
+        contextTask explicitContextTask: Task<[String: JSONValue]?, Error>? = nil,
+        toolHints explicitToolHints: ChatToolHints? = nil
     ) async throws -> ChatSubmitResult? {
+        // Tool hints are read now too, and only for a server known to take
+        // them: an older one would refuse the whole send over them.
+        let toolHints = explicitToolHints ?? (state.features?.toolHints == true ? toolHintsProvider?() : nil)
         // Read page context synchronously when send() starts, before any upload or round trip.
         let wantedContext = state.features == nil || state.features?.context == true
         let contextTask: Task<[String: JSONValue]?, Error>?
@@ -1712,7 +1719,8 @@ public final class ChatController {
                 provider: provider,
                 effort: effort,
                 attachments: attachments,
-                contextTask: contextTask
+                contextTask: contextTask,
+                toolHints: toolHints
             )
         }
     }
@@ -1723,7 +1731,8 @@ public final class ChatController {
         provider initialProvider: String?,
         effort initialEffort: String?,
         attachments: [ChatAttachmentInput],
-        contextTask: Task<[String: JSONValue]?, Error>?
+        contextTask: Task<[String: JSONValue]?, Error>?,
+        toolHints: ChatToolHints?
     ) async throws -> ChatSubmitResult? {
         guard let conversationId = state.activeConversationId, !conversationId.isEmpty else {
             throw ChatValidationError("ChatController.send() requires an open conversation")
@@ -1810,6 +1819,7 @@ public final class ChatController {
                     effort: effort,
                     attachments: attachmentIds.isEmpty ? nil : attachmentIds,
                     context: turnContext,
+                    toolHints: state.features?.toolHints == true ? toolHints : nil,
                     idempotencyKey: idempotencyKey
                 )
                 break

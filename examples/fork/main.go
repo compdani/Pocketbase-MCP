@@ -139,6 +139,9 @@ func main() {
 		if err := srv.RegisterRoutes(se.Router); err != nil {
 			return err
 		}
+		if err := srv.RegisterModelSettings(se); err != nil {
+			return err
+		}
 		return se.Next()
 	})
 	if err := app.Start(); err != nil {

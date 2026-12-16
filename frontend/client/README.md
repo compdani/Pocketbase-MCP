@@ -116,6 +116,28 @@ element's options menu while the selected model has efforts ("Model default"
 sends none), keeps any options the host set itself, and passes the pick on
 each `agent-submit`. `effortOptionFromState(state, model)` returns that entry.
 
+## Tool hints
+
+When the server reports `features.toolHints`, a page can suggest tools for
+each send: names to load and mention to the model, and topics to search for
+([chat.md section 13](https://github.com/compdani/pocketbase-mcp/blob/master/docs/chat.md#13-tool-discovery-and-tool-hints)).
+Hints only point at tools the user already has; unknown names are ignored.
+
+```js
+const chat = new ChatController({
+  client,
+  // Read once per send, like `context`.
+  toolHints: () => ({ tools: ['update_listings'], topics: ['listings'] }),
+});
+await chat.send('raise the price to 40', { toolHints: { tools: ['fetch_orders'] } }); // overrides
+
+// A tool picker: the user's tools, ranked for what they typed.
+const { tools } = await client.listTools({ q: 'refund', limit: 8 });
+```
+
+`state.context.tools` (`{ offered, available, tokens, discovery }`) reports how
+many tool definitions the latest request carried.
+
 ## Context window
 
 When the server manages the model's context window (`features.contextManagement`,

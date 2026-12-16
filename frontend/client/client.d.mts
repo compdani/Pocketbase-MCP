@@ -102,6 +102,48 @@ export interface ChatFeatures {
   contextManagement?: boolean;
   /** `compactConversation` can summarize a conversation. */
   compaction?: boolean;
+  /** Turns accept `toolHints`, and `listTools` lists the caller's tools. */
+  toolHints?: boolean;
+  /**
+   * The server offers a large tool surface progressively (a `find_tools`
+   * meta tool), so hints also decide which tools load first.
+   */
+  toolDiscovery?: boolean;
+}
+
+/**
+ * Tool suggestions for one turn: tool names to load and mention to the model
+ * (a tool picker, a slash command, the screen's own actions) and topics to
+ * search for. Names the caller doesn't have are ignored; hints never grant
+ * a tool.
+ */
+export interface ChatToolHints {
+  tools?: string[];
+  topics?: string[];
+}
+
+/** One of the caller's tools, as `listTools` lists it (no schema). */
+export interface ChatToolSummary {
+  name: string;
+  description?: string;
+  /** Relevance for a `q` search; absent without one. */
+  score?: number;
+}
+
+/** How much of the tool surface the latest request carried. */
+export interface ChatToolUsage {
+  offered: number;
+  available: number;
+  /** Estimated tokens of the offered definitions. */
+  tokens: number;
+  discovery: boolean;
+}
+
+export interface ListToolsOptions extends RequestOptions {
+  /** Rank by relevance to this text (at most 200 characters). */
+  q?: string;
+  /** 1–200; defaults to all tools, or 20 with `q`. */
+  limit?: number;
 }
 
 /** How full a conversation's context is. */
@@ -116,6 +158,8 @@ export interface ChatContextStatus {
   summarizedAt?: string;
   compacting: boolean;
   canCompact: boolean;
+  /** The latest request's tool surface, once this server ran a turn here. */
+  tools?: ChatToolUsage;
 }
 
 export interface ChatCompactResult {
@@ -134,6 +178,9 @@ export interface ChatLimits {
   maxAttachmentsPerTurn?: number;
   /** The attachment MIME types this server accepts, in display order. */
   attachmentTypes?: string[];
+  /** Present only when turns accept tool hints. */
+  maxToolHints?: number;
+  maxToolHintTopics?: number;
 }
 
 /** Proposal lifecycle states, as stored by the server. */
@@ -290,6 +337,8 @@ export interface SubmitTurnOptions extends RequestOptions {
    * accepted when the server's status reports `features.context`.
    */
   context?: Record<string, unknown> | null;
+  /** Tool suggestions; only accepted when the status reports `features.toolHints`. */
+  toolHints?: ChatToolHints | null;
   idempotencyKey?: string;
 }
 
@@ -403,6 +452,9 @@ export declare class ChatClient {
   deleteConversation(id: string, options?: RequestOptions): Promise<null>;
 
   getContext(id: string, options?: RequestOptions): Promise<ChatContextStatus>;
+
+  /** GET /tools: the caller's tools, by name or ranked for `q` (`features.toolHints`). */
+  listTools(options?: ListToolsOptions): Promise<{ tools: ChatToolSummary[] }>;
 
   /** Import a browser-kept thread (server option `Imports`). */
   importConversation(thread: {

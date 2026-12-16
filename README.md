@@ -11,7 +11,8 @@ used from a chat panel inside your own app.
 - **Same permissions as the user.** Every call runs as the signed-in
   PocketBase user, under their normal record rules. The module can narrow
   access, never widen it.
-- **Two hosts.** Works on stock PocketBase and on the pb-postgress fork.
+- **Two hosts.** Works on PocketBase (through the [compdani/PocketBase](https://github.com/compdani/PocketBase/releases/tag/v0.1.0) fork, v0.1.0)
+  and on the pb-postgress fork.
 - **No third-party libraries.** The core uses only the Go standard library.
   The MCP protocol, OAuth flow, JSON Schema checks and model-provider clients
   are all written in-house.
@@ -21,9 +22,9 @@ used from a chat panel inside your own app.
 | Path | What it is |
 |---|---|
 | `*.go`, `protocol/`, `schema/` | Root module `github.com/compdani/pocketbase-mcp`: MCP server, manifest, policies, custom tools, schema validator. No PocketBase dependency. |
-| `adapters/pocketbase/` | Adapter for stock PocketBase (v0.41.1, `ganigeorgiev.com/pocketbase/pocketbase`). |
+| `adapters/pocketbase/` | Adapter for PocketBase. Requires the [compdani/PocketBase](https://github.com/compdani/PocketBase/releases/tag/v0.1.0) fork v0.1.0 (upstream v0.43.0 plus a built-in OAuth2/OIDC server, passkeys and dashboard extension pages), which keeps the `ganigeorgiev.com/pocketbase/pocketbase` module path. |
 | `adapters/pbpostgress/` | Adapter for the pb-postgress fork. |
-| `auth/stockoauth/` | OAuth sign-in for stock PocketBase (the fork has its own). |
+| `auth/stockoauth/` | Legacy OAuth sign-in for upstream PocketBase. No adapter uses it any more: both forks have their own OAuth2 server. |
 | `chat/` | Optional chat service: turns, streaming, proposals, uploads, provider adapters. |
 | `frontend/client/` | Dependency-free browser client for the chat API, with an `<agent-panel>` binding (needs [agent-panel](https://github.com/compdani/agent-panel) v0.4.0+, v0.5.0 for the context ring; the examples use v0.5.1). |
 | `frontend/swift/` | Native Swift 6 / SwiftUI package (`PocketBaseMCPChat`: `PBMCPChat` + `PBMCPChatUI`) mirroring `frontend/client/` and `<agent-page>`. |
@@ -35,10 +36,25 @@ Each adapter and example is its own Go module. The repository's `go.work`
 joins them for development; a host depends on the released modules (for
 example `go get github.com/compdani/pocketbase-mcp/adapters/pocketbase@v0.1.6`).
 See [operations.md](docs/operations.md#releasing). The two adapters can share
-the workspace because stock PocketBase and the fork now have different module
-paths; if the fork moves to stock's path, they can't.
+the workspace because the two forks have different module paths (the
+PocketBase fork keeps `ganigeorgiev.com/pocketbase/pocketbase`, pb-postgress
+still declares `github.com/pocketbase/pocketbase`); if pb-postgress moves to
+the new path, they can't.
 
-## Quick start (stock PocketBase)
+## Quick start (PocketBase)
+
+The adapter requires the compdani/PocketBase fork. It keeps PocketBase's
+module path, so your app keeps its imports and points that path at the fork
+in its own `go.mod` (Go doesn't apply a dependency's `replace`):
+
+```
+require ganigeorgiev.com/pocketbase/pocketbase v0.43.0
+replace ganigeorgiev.com/pocketbase/pocketbase => github.com/compdani/PocketBase v0.1.0
+```
+
+MCP sign-in uses the fork's built-in OAuth2 server: turn on **OAuth2 server**
+in the auth collection's options (and **Dynamic client registration** for
+clients like Claude Code), then:
 
 ```go
 app := pocketbase.New()
@@ -46,7 +62,7 @@ app.OnServe().BindFunc(func(se *core.ServeEvent) error {
     srv, err := pb.New(se.App, pbmcp.Config{
         Path:     "/mcp",
         Auth:     pbmcp.AuthConfig{Collection: "users"},
-        OAuth:    pbmcp.OAuthConfig{Enabled: true, Mode: pbmcp.OAuthModeModule},
+        OAuth:    pbmcp.OAuthConfig{Enabled: true}, // auto = the fork's OAuth2 server
         Manifest: manifest, // which collections and operations to expose
     })
     if err != nil {
@@ -58,6 +74,10 @@ app.OnServe().BindFunc(func(se *core.ServeEvent) error {
     return se.Next()
 })
 ```
+
+With chat in managed provider mode, `srv.RegisterModelSettings(se)` after
+`RegisterRoutes` adds an optional **MCP Models** page under Settings →
+Extensions in the dashboard ([chat.md](docs/chat.md#managing-providers)).
 
 `examples/stock/main.go` is a complete version with a manifest, a custom tool
 and chat. To try everything without an API key:

@@ -64,6 +64,29 @@ migrations.
   `catalog.Store`, the frontend and the parity suite. Release v0.1.6 with the
   submodule tags first.
 
+- **PocketBase adapter on the compdani/PocketBase fork** (branch
+  `feature/tool-discovery`, unreleased): `adapters/pocketbase` and the stock
+  example require compdani/PocketBase v0.1.0 (upstream v0.43.0) through a
+  `replace`, use its OAuth2 server (native mode; `module` is refused and
+  `Adapter.Provider()` is gone), and offer an optional **MCP Models** page in
+  the dashboard's Settings sidebar (`RegisterModelSettings`). `auth/stockoauth`
+  is legacy. See [operations.md](operations.md#moving-the-pocketbase-adapter-to-the-compdanipocketbase-fork).
+  Still to do: try a real ChatGPT and Claude Code connection against the
+  fork's OAuth2 server, and the settings page in a real browser.
+
+- **Chat v1.5: tool discovery and tool hints** (branch
+  `feature/tool-discovery`, unreleased): `RunnerConfig.ToolDiscovery` offers a
+  large tool surface progressively (pinned, suggested, recently used and
+  BM25-preloaded tools plus a `find_tools` meta tool, append-only within a
+  turn), `chat.ToolRanker` for a host's semantic or hybrid ranking, per-turn
+  `TurnSetup.ToolDiscovery` / `SuggestTools` / `ToolHints`, browser
+  `toolHints` on turns and `GET /tools` (`ToolHints` option), and the tool
+  surface's size in `ContextStatus.tools`. JS client and Swift package
+  support both. See [chat.md section 13](chat.md#13-tool-discovery-and-tool-hints).
+  Still to do: measure tool-selection accuracy and token savings on a real
+  manifest with a real model, then decide whether discovery should default
+  on; an agent-panel tool picker; adaptive ranking from successful calls.
+
 - **Chat v1.4: context window management** is implemented and tested:
   token-budget history, overflow retry, background and manual summaries, and
   the context ring with Compact. See [context-window-plan.md](context-window-plan.md)

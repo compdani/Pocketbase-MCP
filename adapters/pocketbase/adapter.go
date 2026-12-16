@@ -25,8 +25,6 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/search"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
-	"github.com/compdani/pocketbase-mcp/auth/stockoauth"
-
 	pbmcp "github.com/compdani/pocketbase-mcp"
 )
 
@@ -48,8 +46,7 @@ type Adapter struct {
 	rtr      *router.Router[*core.RequestEvent]
 	handler  http.Handler
 
-	plan     pbmcp.OAuthPlan
-	provider *stockoauth.Provider
+	plan pbmcp.OAuthPlan
 }
 
 // Server wraps the neutral server plus its adapter.

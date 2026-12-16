@@ -331,6 +331,10 @@ public struct ChatFeatures: Codable, Sendable, Hashable {
     public var context: Bool?
     public var contextManagement: Bool?
     public var compaction: Bool?
+    /// Turns accept `toolHints`, and `listTools` lists the caller's tools.
+    public var toolHints: Bool?
+    /// A large tool surface is offered progressively (`find_tools`).
+    public var toolDiscovery: Bool?
 
     public init(
         ready: Bool? = nil,
@@ -338,7 +342,9 @@ public struct ChatFeatures: Codable, Sendable, Hashable {
         uploads: Bool = false,
         context: Bool? = nil,
         contextManagement: Bool? = nil,
-        compaction: Bool? = nil
+        compaction: Bool? = nil,
+        toolHints: Bool? = nil,
+        toolDiscovery: Bool? = nil
     ) {
         self.ready = ready
         self.proposals = proposals
@@ -346,10 +352,12 @@ public struct ChatFeatures: Codable, Sendable, Hashable {
         self.context = context
         self.contextManagement = contextManagement
         self.compaction = compaction
+        self.toolHints = toolHints
+        self.toolDiscovery = toolDiscovery
     }
 
     enum CodingKeys: String, CodingKey {
-        case ready, proposals, uploads, context, contextManagement, compaction
+        case ready, proposals, uploads, context, contextManagement, compaction, toolHints, toolDiscovery
     }
 
     public init(from decoder: Decoder) throws {
@@ -360,6 +368,74 @@ public struct ChatFeatures: Codable, Sendable, Hashable {
         context = try c.decodeIfPresent(Bool.self, forKey: .context)
         contextManagement = try c.decodeIfPresent(Bool.self, forKey: .contextManagement)
         compaction = try c.decodeIfPresent(Bool.self, forKey: .compaction)
+        toolHints = try c.decodeIfPresent(Bool.self, forKey: .toolHints)
+        toolDiscovery = try c.decodeIfPresent(Bool.self, forKey: .toolDiscovery)
+    }
+}
+
+/// Tool suggestions for one turn: tool names to load and mention to the model
+/// and topics to search for. Names the caller doesn't have are ignored; hints
+/// never grant a tool. Accepted when the status reports `features.toolHints`.
+public struct ChatToolHints: Codable, Sendable, Hashable {
+    public var tools: [String]
+    public var topics: [String]
+
+    public init(tools: [String] = [], topics: [String] = []) {
+        self.tools = tools
+        self.topics = topics
+    }
+
+    /// Trimmed, de-duplicated values, or nil when nothing is left.
+    var normalized: ChatToolHints? {
+        func clean(_ list: [String]) -> [String] {
+            var out: [String] = []
+            for item in list {
+                let value = item.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !value.isEmpty && !out.contains(value) { out.append(value) }
+            }
+            return out
+        }
+        let hints = ChatToolHints(tools: clean(tools), topics: clean(topics))
+        return hints.tools.isEmpty && hints.topics.isEmpty ? nil : hints
+    }
+
+    var jsonValue: JSONValue {
+        var dict: [String: JSONValue] = [:]
+        if !tools.isEmpty { dict["tools"] = .array(tools.map { .string($0) }) }
+        if !topics.isEmpty { dict["topics"] = .array(topics.map { .string($0) }) }
+        return .object(dict)
+    }
+}
+
+/// One of the caller's tools, as `GET /tools` lists it (no schema).
+public struct ChatToolSummary: Codable, Sendable, Hashable, Identifiable {
+    public var name: String
+    public var description: String?
+    /// Relevance for a query; nil without one.
+    public var score: Double?
+
+    public var id: String { name }
+
+    public init(name: String, description: String? = nil, score: Double? = nil) {
+        self.name = name
+        self.description = description
+        self.score = score
+    }
+}
+
+/// How much of the tool surface the latest request carried.
+public struct ChatToolUsage: Codable, Sendable, Hashable {
+    public var offered: Int
+    public var available: Int
+    /// Estimated tokens of the offered definitions.
+    public var tokens: Int
+    public var discovery: Bool
+
+    public init(offered: Int = 0, available: Int = 0, tokens: Int = 0, discovery: Bool = false) {
+        self.offered = offered
+        self.available = available
+        self.tokens = tokens
+        self.discovery = discovery
     }
 }
 
@@ -372,6 +448,8 @@ public struct ChatContextStatus: Codable, Sendable, Hashable {
     public var summarizedAt: String
     public var compacting: Bool
     public var canCompact: Bool
+    /// The latest request's tool surface, once the server ran a turn here.
+    public var tools: ChatToolUsage?
 
     public init(
         tokens: Int = 0,
@@ -380,7 +458,8 @@ public struct ChatContextStatus: Codable, Sendable, Hashable {
         summarizedThrough: String = "",
         summarizedAt: String = "",
         compacting: Bool = false,
-        canCompact: Bool = false
+        canCompact: Bool = false,
+        tools: ChatToolUsage? = nil
     ) {
         self.tokens = max(0, tokens)
         self.window = max(0, window)
@@ -389,10 +468,11 @@ public struct ChatContextStatus: Codable, Sendable, Hashable {
         self.summarizedAt = summarizedAt
         self.compacting = compacting
         self.canCompact = canCompact
+        self.tools = tools
     }
 
     enum CodingKeys: String, CodingKey {
-        case tokens, window, estimated, summarizedThrough, summarizedAt, compacting, canCompact
+        case tokens, window, estimated, summarizedThrough, summarizedAt, compacting, canCompact, tools
     }
 
     public init(from decoder: Decoder) throws {
@@ -406,6 +486,7 @@ public struct ChatContextStatus: Codable, Sendable, Hashable {
         summarizedAt = try c.decodeIfPresent(String.self, forKey: .summarizedAt) ?? ""
         compacting = try c.decodeIfPresent(Bool.self, forKey: .compacting) ?? false
         canCompact = try c.decodeIfPresent(Bool.self, forKey: .canCompact) ?? false
+        tools = try c.decodeIfPresent(ChatToolUsage.self, forKey: .tools)
     }
 }
 

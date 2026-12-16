@@ -37,6 +37,8 @@ type contextRecord struct {
 	// provider's count.
 	estimated bool
 	at        time.Time
+	// tools is that request's tool surface.
+	tools ToolUsage
 }
 
 // ContextStatus is how full a conversation's context is, for a client's
@@ -59,6 +61,10 @@ type ContextStatus struct {
 	Compacting bool `json:"compacting"`
 	// CanCompact reports that summaries are on for this conversation's store.
 	CanCompact bool `json:"canCompact"`
+	// Tools is the latest request's tool surface: how many definitions it
+	// carried, out of how many, and their estimated tokens. Absent until
+	// this process has run a turn in the conversation.
+	Tools *ToolUsage `json:"tools,omitempty"`
 }
 
 func conversationKey(owner OwnerKey, conversationID string) string {
@@ -191,6 +197,7 @@ func (r *Runner) observeUsage(j *turnJob, inputTokens int64) {
 		provider: j.providerID,
 		model:    j.model,
 		at:       r.now(),
+		tools:    j.toolUsage,
 	}
 }
 
@@ -215,6 +222,7 @@ func (r *Runner) recordStep(j *turnJob) {
 		model:     j.model,
 		estimated: true,
 		at:        r.now(),
+		tools:     j.toolUsage,
 	}
 }
 
@@ -282,6 +290,10 @@ func (r *Runner) ContextStatus(ctx context.Context, owner OwnerKey, conversation
 	ratio, haveRatio := r.ctxRatios[key]
 	_, status.Compacting = r.compacting[key]
 	r.ctxMu.Unlock()
+	if haveRecord && (rec.tools.Offered > 0 || rec.tools.Available > 0) {
+		tools := rec.tools
+		status.Tools = &tools
+	}
 	if !haveRatio {
 		ratio = 1
 	}

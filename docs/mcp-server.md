@@ -48,16 +48,22 @@ Two adapters implement that interface:
 
 | Adapter | Host | OAuth |
 |---|---|---|
-| `adapters/pocketbase` | Stock PocketBase v0.41.1 (`ganigeorgiev.com/pocketbase/pocketbase`) | Installs `auth/stockoauth` (module mode) |
+| `adapters/pocketbase` | PocketBase through the [compdani/PocketBase](https://github.com/compdani/PocketBase/releases/tag/v0.1.0) fork v0.1.0 (upstream v0.43.0, path `ganigeorgiev.com/pocketbase/pocketbase`) | Reuses the fork's own OAuth2 server (native mode) |
 | `adapters/pbpostgress` | The pb-postgress fork | Reuses the fork's own OAuth2 server (native mode) |
 
-PocketBase moved to its own host at v0.41: stock PocketBase is now
-`ganigeorgiev.com/pocketbase/pocketbase` (with `ganigeorgiev.com/pocketbase/dbx`).
-The fork still declares the old path (`github.com/pocketbase/pocketbase`), so
-an app picks the fork with a `replace` directive in its own `go.mod`. When the
-fork is rebased onto v0.41 or later, the fork adapter and example move to the
-new path too. Until then the two paths differ, so the repository's `go.work`
-can include both adapters and both examples. After such a rebase it can't:
+Both adapters run on a fork, and an app picks it with a `replace` directive
+in its own `go.mod` (Go ignores a dependency's replaces):
+
+- **PocketBase:** compdani/PocketBase keeps PocketBase's module path
+  (`ganigeorgiev.com/pocketbase/pocketbase`, with
+  `ganigeorgiev.com/pocketbase/dbx`), so app imports don't change:
+  `replace ganigeorgiev.com/pocketbase/pocketbase => github.com/compdani/PocketBase v0.1.0`.
+  The adapter uses fork-only APIs (the OAuth2 server config, dashboard
+  extensions), so it doesn't build against upstream PocketBase.
+- **pb-postgress** still declares the old path (`github.com/pocketbase/pocketbase`).
+
+Because the two paths differ, the repository's `go.work` can include both
+adapters and both examples. If pb-postgress moves to the new path it can't:
 one binary can't contain two implementations of the same module path, and the
 workspace would have to drop one of them.
 
@@ -76,13 +82,13 @@ Every request re-checks the token through PocketBase's normal auth path.
 
 `OAuthConfig.Mode` picks who owns sign-in:
 
-| Mode | Stock adapter | Fork adapter |
-|---|---|---|
-| `auto` | Module OAuth when enabled | Fork's native OAuth; a disabled collection config is a startup error |
-| `native` | Startup error | Fork's native OAuth |
-| `module` | Installs `auth/stockoauth` | Refused (would duplicate the fork's server) |
-| `external` | A configured external issuer | Same |
-| `off` | Bearer tokens only | Bearer tokens only |
+| Mode | Both adapters |
+|---|---|
+| `auto` | The fork's native OAuth; a disabled collection config is a startup error |
+| `native` | The fork's native OAuth |
+| `module` | Refused: `auth/stockoauth` would duplicate the fork's server and its discovery routes |
+| `external` | A configured external issuer |
+| `off` | Bearer tokens only |
 
 Exactly one owner is chosen per mount and auth collection. The choice is
 validated before any route is added, and a failed validation leaves nothing
@@ -99,18 +105,20 @@ When OAuth is enabled for the mount, clients discover the issuer in two steps.
   issuer.
 
 Clients then fetch authorization-server metadata from that issuer. The native
-and module issuers advertise S256 PKCE and include `registration_endpoint`
+issuer advertises S256 PKCE and include `registration_endpoint`
 when Dynamic Client Registration is enabled. See the
 [deployment checks](operations.md#dynamic-client-registration-across-hosts).
 
 ### ChatGPT compatibility
 
-ChatGPT connects the way it does with customjs today: root-level discovery
-documents (`/.well-known/oauth-authorization-server` and
-`/.well-known/openid-configuration`, plus `/sse/...` copies), a client
-created by hand with its ID and secret typed into ChatGPT
-(`client_secret_post`), and an authorization-code flow that returns a
-PocketBase token. This is kept working on purpose.
+ChatGPT can still connect with a client created by hand: add a client (ID,
+name, secret, redirect URIs) to the auth collection's OAuth2 server, type the
+ID and secret into ChatGPT (`client_secret_post`), and the authorization-code
+flow returns a PocketBase token. For clients that only look for root-level
+discovery documents (`/.well-known/oauth-authorization-server` and
+`/.well-known/openid-configuration`), turn on the collection's
+`rootDiscovery` (one collection per app). The `/sse/...` copies of those
+documents that module OAuth served are gone; point such clients at `/mcp`.
 
 ### Self-registration
 
@@ -121,9 +129,13 @@ rate-limited per IP per hour (see
 [operations.md](operations.md#self-registration-rate-limits)). Client ID
 Metadata Documents are not implemented.
 
-### Stock OAuth (`auth/stockoauth`)
+### Legacy module OAuth (`auth/stockoauth`)
 
-A hardened port of customjs's OAuth flow:
+No adapter installs it any more: the PocketBase adapter moved to the
+compdani/PocketBase fork, whose own OAuth2 server claims the same discovery
+routes. It stays in the repository, and is still released, for an app on
+upstream PocketBase that wires it up itself. It is a hardened port of
+customjs's OAuth flow:
 
 | customjs | stockoauth |
 |---|---|
@@ -140,16 +152,32 @@ account and its token key. Default paths are `/oauth/login`, `/oauth/token`,
 `DisableRegistration` turns self-registration off). There are no refresh
 tokens; `TokenDuration` sets a separate lifetime for tokens issued here.
 
-### Fork OAuth (pb-postgress, branch `oauth-mcp-clients`)
+### Native OAuth (both forks)
 
 In native mode the adapter adds only the protected-resource document. Every
-other OAuth feature lives in the fork:
+other OAuth feature lives in the fork, set up per auth collection (Options →
+**OAuth2 server** in the dashboard, or `collection.OAuth2Server` in Go). Both
+forks implement it; compdani/PocketBase also adds passkeys, remembered
+accounts on the hosted sign-in page, popup SSO for your own front end
+(`authWithOAuth2({provider: "sso"})`), and accepts sign-in requests that carry
+a stale token. Its system collections are `_oauth2ServerClients`,
+`_oauth2Codes` and `_passkeys`; the OAuth2 server and passkeys aren't
+available on `_superusers`. See the fork's
+[feature guide](https://github.com/compdani/PocketBase/blob/master/docs/fork-features.md).
+
+- **Endpoints**, relative to the issuer: `/.well-known/openid-configuration`
+  (also served at `/.well-known/oauth-authorization-server<issuer path>`),
+  `/authorize` (the hosted sign-in page), `/token`, `/userinfo`, `/jwks`,
+  `/register` (when self-registration is on) and `/logout`. Every client uses
+  S256 PKCE; the `openid` scope adds an ID token. The access token is a
+  normal PocketBase auth token.
 
 - **Self-registration** per auth collection: `registration.enabled` (off by
   default), `allowedRedirectHosts`, `rateLimit` (0 means 10 per hour).
   Registered clients are stored in `_oauth2ServerClients` with a `dcr_` ID
   prefix and can be revoked by superusers. They always see the sign-in form
-  with an "unverified app" warning; `prompt=none` returns
+  with a warning that the app registered itself and where the code goes;
+  `prompt=none` returns
   `interaction_required`.
 - **Public clients** (`public: true`) have no secret and require PKCE.
 - **Hashed secrets.** Confidential client secrets are bcrypt-hashed (`$pb$`
@@ -172,7 +200,7 @@ URL, the app's Application URL, the request's base URL.
 
 `Auth.Collection` names the auth collection that owns sign-in (`users`,
 `staff`, …). There is no default and no guessing. It must exist and be an
-auth collection, and `_superusers` is refused for module OAuth. One OAuth
+auth collection, and `_superusers` is refused. One OAuth
 collection per mount; use separate mounts for several identity collections.
 The auth collection doesn't need to be exposed in the manifest.
 

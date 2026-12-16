@@ -714,7 +714,7 @@ func chatTouchConversation(ctx context.Context, tx core.App, collection string, 
 		return err
 	}
 	rec.Set(chatFieldUpdatedAt, at)
-	return tx.SaveWithContext(ctx, rec)
+	return tx.WithContext(ctx).Save(rec)
 }
 
 // chatFirst returns ErrNotFound when the filter matches nothing.
@@ -819,7 +819,7 @@ func (s *ChatStore) CreateConversation(ctx context.Context, c chat.Conversation)
 	}
 	rec.Set(chatFieldCreatedAt, created)
 	rec.Set(chatFieldUpdatedAt, updated)
-	if err := s.app.SaveWithContext(ctx, rec); err != nil {
+	if err := s.app.WithContext(ctx).Save(rec); err != nil {
 		if chatUniqueViolation(err) {
 			return chat.Conversation{}, chat.ErrConflict
 		}
@@ -879,7 +879,7 @@ func (s *ChatStore) RenameConversation(ctx context.Context, owner chat.OwnerKey,
 		}
 		rec.Set(chatFieldTitle, title)
 		rec.Set(chatFieldUpdatedAt, chatNow())
-		if err := tx.SaveWithContext(ctx, rec); err != nil {
+		if err := tx.WithContext(ctx).Save(rec); err != nil {
 			return err
 		}
 		out = chatConversationFrom(rec)
@@ -937,7 +937,7 @@ func (s *ChatStore) DeleteConversation(ctx context.Context, owner chat.OwnerKey,
 		if err := chatDeleteConversationUploads(ctx, tx, s.uploads, owner, id); err != nil {
 			return err
 		}
-		return tx.DeleteWithContext(ctx, rec)
+		return tx.WithContext(ctx).Delete(rec)
 	})
 }
 
@@ -997,7 +997,7 @@ func (s *ChatStore) AppendMessage(ctx context.Context, owner chat.OwnerKey, m ch
 			created = chatNow()
 		}
 		rec.Set(chatFieldCreatedAt, created)
-		if err := tx.SaveWithContext(ctx, rec); err != nil {
+		if err := tx.WithContext(ctx).Save(rec); err != nil {
 			return err
 		}
 		out = chatMessageFrom(rec)
@@ -1147,7 +1147,7 @@ func (s *ChatStore) CreateTurn(ctx context.Context, owner chat.OwnerKey, t chat.
 		}
 		rec.Set(chatFieldCreatedAt, createdAt)
 		rec.Set(chatFieldUpdatedAt, createdAt)
-		if err := tx.SaveWithContext(ctx, rec); err != nil {
+		if err := tx.WithContext(ctx).Save(rec); err != nil {
 			// A unique violation means another writer claimed the active
 			// slot or the idempotency key first.
 			if chatUniqueViolation(err) {
@@ -1246,7 +1246,7 @@ func (s *ChatStore) TransitionTurn(ctx context.Context, owner chat.OwnerKey, id 
 		}
 		rec.Set(chatFieldState, string(to))
 		rec.Set(chatFieldUpdatedAt, chatNow())
-		if err := tx.SaveWithContext(ctx, rec); err != nil {
+		if err := tx.WithContext(ctx).Save(rec); err != nil {
 			return err
 		}
 		out = chatTurnFrom(rec)
@@ -1312,7 +1312,7 @@ func (s *ChatStore) FinishTurn(ctx context.Context, owner chat.OwnerKey, id stri
 		} else {
 			chatSetJSON(rec, chatFieldError, nil)
 		}
-		if err := tx.SaveWithContext(ctx, rec); err != nil {
+		if err := tx.WithContext(ctx).Save(rec); err != nil {
 			return err
 		}
 		res.turn, res.event = chatTurnFrom(rec), stored
@@ -1343,7 +1343,7 @@ func (s *ChatStore) AppendEvent(ctx context.Context, owner chat.OwnerKey, e chat
 		if err != nil {
 			return err
 		}
-		if err := tx.SaveWithContext(ctx, rec); err != nil {
+		if err := tx.WithContext(ctx).Save(rec); err != nil {
 			return err
 		}
 		out = stored
@@ -1455,7 +1455,7 @@ func (s *ChatStore) InterruptRunning(ctx context.Context) (int, error) {
 				// stale claim is cleared and no work is rerun.
 				if rec.GetString(chatFieldActiveSlot) != "" {
 					rec.Set(chatFieldActiveSlot, "")
-					if err := tx.SaveWithContext(ctx, rec); err != nil {
+					if err := tx.WithContext(ctx).Save(rec); err != nil {
 						return err
 					}
 				}
@@ -1481,7 +1481,7 @@ func (s *ChatStore) InterruptRunning(ctx context.Context) (int, error) {
 			rec.Set(chatFieldUpdatedAt, chatNow())
 			rec.Set(chatFieldActiveSlot, "")
 			chatSetJSON(rec, chatFieldError, raw)
-			if err := tx.SaveWithContext(ctx, rec); err != nil {
+			if err := tx.WithContext(ctx).Save(rec); err != nil {
 				return err
 			}
 			count++
@@ -1599,7 +1599,7 @@ func (s *ChatStore) PutSummary(ctx context.Context, owner chat.OwnerKey, sum cha
 			return nil
 		}
 		chatSetJSON(rec, chatFieldContextSummary, raw)
-		if err := tx.SaveWithContext(ctx, rec); err != nil {
+		if err := tx.WithContext(ctx).Save(rec); err != nil {
 			return err
 		}
 		stored = true
@@ -1684,7 +1684,7 @@ func (s *ChatStore) ImportConversation(ctx context.Context, owner chat.OwnerKey,
 		conv.Set(chatFieldCreatedAt, chatTime(c.CreatedAt))
 		conv.Set(chatFieldUpdatedAt, chatTime(c.UpdatedAt))
 		conv.Set(chatFieldImportSource, c.SourceID)
-		if err := tx.SaveWithContext(ctx, conv); err != nil {
+		if err := tx.WithContext(ctx).Save(conv); err != nil {
 			return err
 		}
 		msgCol, err := chatCollection(tx, s.messages)
@@ -1703,7 +1703,7 @@ func (s *ChatStore) ImportConversation(ctx context.Context, owner chat.OwnerKey,
 			}
 			chatSetJSON(rec, chatFieldParts, raw)
 			rec.Set(chatFieldCreatedAt, chatTime(m.CreatedAt))
-			if err := tx.SaveWithContext(ctx, rec); err != nil {
+			if err := tx.WithContext(ctx).Save(rec); err != nil {
 				return err
 			}
 		}
