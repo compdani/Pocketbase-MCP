@@ -176,6 +176,30 @@ test('submitTurn sends a page context object and refuses other shapes', async ()
   assert.equal(fetch.calls.length, 2);
 });
 
+test('submitTurn sends tool hints only when they name something', async () => {
+  const fetch = fakeFetch(() => jsonResponse({ turn, created: true }, 202));
+  const client = new ChatClient({ baseUrl: 'https://api.test', getToken: () => 't', fetch });
+  await client.submitTurn('c1', { text: 'a', toolHints: { tools: [' fetch_orders ', 'fetch_orders', ''], topics: ['coupons'] } });
+  await client.submitTurn('c1', { text: 'b', toolHints: { tools: [], topics: ['  '] } });
+  await client.submitTurn('c1', { text: 'c', toolHints: null });
+  assert.deepEqual(JSON.parse(fetch.calls[0].body), { text: 'a', toolHints: { tools: ['fetch_orders'], topics: ['coupons'] } });
+  assert.deepEqual(JSON.parse(fetch.calls[1].body), { text: 'b' });
+  assert.deepEqual(JSON.parse(fetch.calls[2].body), { text: 'c' });
+  await assert.rejects(client.submitTurn('c1', { text: 'bad', toolHints: ['x'] }), TypeError);
+  await assert.rejects(client.submitTurn('c1', { text: 'bad', toolHints: { tools: 'x' } }), TypeError);
+  assert.equal(fetch.calls.length, 3);
+});
+
+test('listTools lists or ranks the caller tools', async () => {
+  const fetch = fakeFetch(() => jsonResponse({ tools: [{ name: 'delete_orders', score: 2.5 }] }));
+  const client = new ChatClient({ baseUrl: 'https://api.test', getToken: () => 't', fetch });
+  const ranked = await client.listTools({ q: ' delete order ', limit: 5 });
+  await client.listTools();
+  assert.deepEqual(ranked.tools, [{ name: 'delete_orders', score: 2.5 }]);
+  assert.equal(fetch.calls[0].url, 'https://api.test/api/mcp/chat/v1/tools?q=delete+order&limit=5');
+  assert.equal(fetch.calls[1].url, 'https://api.test/api/mcp/chat/v1/tools');
+});
+
 test('newIdempotencyKey produces distinct UUIDs', () => {
   const keys = new Set(Array.from({ length: 50 }, () => newIdempotencyKey()));
   assert.equal(keys.size, 50);

@@ -3,564 +3,323 @@ package pocketbase
 import (
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/pocketbase"
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
-	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
 	pbmcp "github.com/compdani/pocketbase-mcp"
 )
 
-type oauthEnv struct {
-	t       *testing.T
-	app     core.App
-	mux     http.Handler
-	srv     *Server
-	userID  string
-	otherID string
-}
+// The adapter requires the compdani/PocketBase fork, so MCP OAuth is the
+// fork's own OAuth2 server ("native"). These tests run on SQLite.
 
-func newOAuthEnv(t *testing.T) *oauthEnv {
-	t.Helper()
-	return newOAuthEnvWith(t, nil)
-}
-
-func newOAuthEnvWith(t *testing.T, mutate func(*pbmcp.Config)) *oauthEnv {
+func newOAuthApp(t *testing.T) core.App {
 	t.Helper()
 	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: t.TempDir()})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { app.ResetBootstrapState() })
-	must := func(err error) {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	empty := types.Pointer("")
-	items := core.NewBaseCollection("items")
-	items.ListRule = empty
-	items.ViewRule = empty
-	items.Fields.Add(&core.TextField{Name: "title"}, &core.TextField{Name: "status"})
-	autodates(items)
-	must(app.Save(items))
-	item := core.NewRecord(items)
-	item.Set("title", "Widget")
-	item.Set("status", "open")
-	must(app.Save(item))
+	return app
+}
 
-	users, err := app.FindCollectionByNameOrId("users")
-	must(err)
-	u := core.NewRecord(users)
-	u.SetEmail("user@example.com")
-	u.SetPassword("password123")
-	must(app.Save(u))
-
-	customers := core.NewAuthCollection("customers")
-	must(app.Save(customers))
-	cu := core.NewRecord(customers)
-	cu.SetEmail("other@example.com")
-	cu.SetPassword("password123")
-	must(app.Save(cu))
-
-	su, err := app.FindCollectionByNameOrId(core.CollectionNameSuperusers)
-	must(err)
-	s := core.NewRecord(su)
-	s.SetEmail("root@example.com")
-	s.SetPassword("password123")
-	must(app.Save(s))
-
-	manifest := &pbmcp.Manifest{SchemaVersion: "1", ToolMode: "per_collection", Collections: []pbmcp.ManifestCollection{
-		{Collection: "items", Operations: []string{"describe", "search", "fetch"},
-			Presentation: pbmcp.Presentation{TitleFields: []string{"title"}, SummaryFields: []string{"title", "status"}},
-			Fields:       pbmcp.FieldAllowlists{Read: []string{"id", "title", "status", "created", "updated"}},
-			Search:       pbmcp.SearchSpec{TextFields: []string{"title"}}},
-	}}
-	cfg := pbmcp.Config{
+func oauthCfg(mode string) pbmcp.Config {
+	return pbmcp.Config{
 		Path: "/mcp", AliasPaths: []string{"/sse"},
 		Auth:     pbmcp.AuthConfig{Collection: "users"},
-		OAuth:    pbmcp.OAuthConfig{Enabled: true, Mode: "module"},
-		Manifest: manifest,
+		OAuth:    pbmcp.OAuthConfig{Enabled: true, Mode: mode},
+		Manifest: &pbmcp.Manifest{SchemaVersion: "1"},
 	}
-	if mutate != nil {
-		mutate(&cfg)
-	}
-	srv, err := New(app, cfg)
-	must(err)
-	r, err := apis.NewRouter(app)
-	must(err)
-	srv.RegisterRoutes(r)
-	mux, err := r.BuildMux()
-	must(err)
-	return &oauthEnv{t: t, app: app, mux: mux, srv: srv, userID: u.Id, otherID: cu.Id}
 }
 
-func (e *oauthEnv) do(method, path string, body string, headers map[string]string) *httptest.ResponseRecorder {
-	e.t.Helper()
-	var rd *strings.Reader
-	if body != "" {
-		rd = strings.NewReader(body)
-	} else {
-		rd = strings.NewReader("")
-	}
-	req := httptest.NewRequest(method, path, rd)
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	rec := httptest.NewRecorder()
-	e.mux.ServeHTTP(rec, req)
-	return rec
-}
-
-func (e *oauthEnv) toolsList(token string) (int, *httptest.ResponseRecorder) {
-	rec := e.do(http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json"})
-	return rec.Code, rec
-}
-
-var csrfRe = regexp.MustCompile(`name="csrf_token" value="([^"]+)"`)
-
-type authzResult struct {
-	code string
-	raw  string
-}
-
-// authorize runs GET (login page) + POST (credentials) and returns the code.
-func (e *oauthEnv) authorize(clientID, redirectURI, identity, password, challenge string) (authzResult, *httptest.ResponseRecorder) {
-	e.t.Helper()
-	q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {redirectURI}, "state": {"xyz"}}
-	if challenge != "" {
-		q.Set("code_challenge", challenge)
-		q.Set("code_challenge_method", "S256")
-	}
-	rec := e.do(http.MethodGet, "/oauth/login?"+q.Encode(), "", nil)
-	if rec.Code != http.StatusOK {
-		return authzResult{}, rec
-	}
-	m := csrfRe.FindStringSubmatch(rec.Body.String())
-	if m == nil {
-		e.t.Fatalf("no csrf in login page: %s", rec.Body.String())
-	}
-	cookie := rec.Header().Get("Set-Cookie")
-	form := url.Values{"identity": {identity}, "password": {password}, "csrf_token": {m[1]}}
-	rec2 := e.do(http.MethodPost, "/oauth/login", form.Encode(), map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Cookie": cookie})
-	if rec2.Code != http.StatusFound {
-		return authzResult{}, rec2
-	}
-	loc := rec2.Header().Get("Location")
-	u, err := url.Parse(loc)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	return authzResult{code: u.Query().Get("code"), raw: loc}, rec2
-}
-
-func (e *oauthEnv) exchange(clientID, secret, code, redirectURI, verifier string) (int, map[string]any) {
-	e.t.Helper()
-	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirectURI}, "client_id": {clientID}}
-	if secret != "" {
-		form.Set("client_secret", secret)
-	}
-	if verifier != "" {
-		form.Set("code_verifier", verifier)
-	}
-	rec := e.do(http.MethodPost, "/oauth/token", form.Encode(), map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
-	out := map[string]any{}
-	_ = json.Unmarshal(rec.Body.Bytes(), &out)
-	return rec.Code, out
-}
-
-func pkceChallenge(verifier string) string {
-	sum := sha256.Sum256([]byte(verifier))
-	return base64.RawURLEncoding.EncodeToString(sum[:])
-}
-
-const testRedirect = "https://example.com/callback"
-
-func (e *oauthEnv) handClient(t *testing.T) (string, string) {
+func enableNative(t *testing.T, app core.App) {
 	t.Helper()
-	id, secret, err := e.srv.Adapter.Provider().CreateHandClient("ChatGPT", []string{testRedirect})
+	users, err := app.FindCollectionByNameOrId("users")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return id, secret
-}
-
-func TestOAuthChatGPTBaselineNoPKCE(t *testing.T) {
-	env := newOAuthEnv(t)
-	clientID, secret := env.handClient(t)
-	// Root discovery as ChatGPT reads it.
-	rec := env.do(http.MethodGet, "/.well-known/oauth-authorization-server", "", nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"/oauth/token"`) && !strings.Contains(rec.Body.String(), "/oauth/token") {
-		t.Fatalf("discovery: %d %s", rec.Code, rec.Body.String())
+	users.OAuth2Server = core.OAuth2ServerConfig{
+		Enabled: true, CodeDuration: 600,
+		Clients: []core.OAuth2ServerClient{{Id: "chatgpt-dev", Name: "ChatGPT", Secret: "dev-oauth-secret-0123456789abcdef", RedirectURIs: []string{"https://example.com/callback"}}},
 	}
-	if rec2 := env.do(http.MethodGet, "/sse/.well-known/oauth-authorization-server", "", nil); rec2.Code != 200 {
-		t.Fatalf("alias discovery: %d", rec2.Code)
-	}
-	// Unauthenticated /mcp carries the resource_metadata challenge.
-	if rec3 := env.do(http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, nil); rec3.Code != 401 || !strings.Contains(rec3.Header().Get("WWW-Authenticate"), "/.well-known/oauth-protected-resource/mcp") {
-		t.Fatalf("401 challenge: %d %q", rec3.Code, rec3.Header().Get("WWW-Authenticate"))
-	}
-	res, postRec := env.authorize(clientID, testRedirect, "user@example.com", "password123", "")
-	if res.code == "" {
-		t.Fatalf("authorize failed: %d %s loc=%s", postRec.Code, postRec.Body.String(), postRec.Header().Get("Location"))
-	}
-	if strings.Contains(res.raw, "access_token") {
-		t.Fatal("token must not appear in redirect")
-	}
-	code, out := env.exchange(clientID, secret, res.code, testRedirect, "")
-	if code != 200 || out["access_token"] == nil {
-		t.Fatalf("exchange: %d %v", code, out)
-	}
-	lcode, lrec := env.toolsList(out["access_token"].(string))
-	if lcode != 200 || !strings.Contains(lrec.Body.String(), "search_items") {
-		t.Fatalf("tools/list: %d %s", lcode, lrec.Body.String())
+	if err := app.Save(users); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestOAuthChatGPTBaselineWithPKCE(t *testing.T) {
-	env := newOAuthEnv(t)
-	clientID, secret := env.handClient(t)
-	verifier := strings.Repeat("v", 50)
-	res, postRec := env.authorize(clientID, testRedirect, "user@example.com", "password123", pkceChallenge(verifier))
-	if res.code == "" {
-		t.Fatalf("authorize: %d %s", postRec.Code, postRec.Body.String())
-	}
-	code, out := env.exchange(clientID, secret, res.code, testRedirect, verifier)
-	if code != 200 || out["access_token"] == nil {
-		t.Fatalf("exchange: %d %v", code, out)
-	}
-	if c, _ := env.toolsList(out["access_token"].(string)); c != 200 {
-		t.Fatalf("tools/list: %d", c)
-	}
-}
-
-func TestOAuthSelfRegistrationFlow(t *testing.T) {
-	env := newOAuthEnv(t)
-	// 1. unauthenticated /mcp -> WWW-Authenticate
-	rec := env.do(http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, nil)
-	hdr := rec.Header().Get("WWW-Authenticate")
-	m := regexp.MustCompile(`resource_metadata="([^"]+)"`).FindStringSubmatch(hdr)
-	if rec.Code != 401 || m == nil {
-		t.Fatalf("step1: %d %q", rec.Code, hdr)
-	}
-	// 2. protected-resource metadata (path taken from the challenge URL)
-	u, _ := url.Parse(m[1])
-	pr := env.do(http.MethodGet, u.Path, "", nil)
-	var prDoc map[string]any
-	if err := json.Unmarshal(pr.Body.Bytes(), &prDoc); err != nil || pr.Code != 200 {
-		t.Fatalf("step2: %d %s", pr.Code, pr.Body.String())
-	}
-	if !strings.Contains(fmt.Sprint(prDoc["authorization_servers"]), "http://example.com") && len(prDoc["authorization_servers"].([]any)) == 0 {
-		t.Fatalf("step2 doc: %v", prDoc)
-	}
-	// also the bare form
-	if r := env.do(http.MethodGet, "/.well-known/oauth-protected-resource", "", nil); r.Code != 200 {
-		t.Fatalf("bare protected-resource: %d", r.Code)
-	}
-	// 3. AS metadata
-	as := env.do(http.MethodGet, "/.well-known/oauth-authorization-server", "", nil)
-	var asDoc map[string]any
-	_ = json.Unmarshal(as.Body.Bytes(), &asDoc)
-	if asDoc["registration_endpoint"] == nil || fmt.Sprint(asDoc["code_challenge_methods_supported"]) != "[S256]" {
-		t.Fatalf("step3: %v", asDoc)
-	}
-	if fmt.Sprint(asDoc["token_endpoint_auth_methods_supported"]) == "" || !strings.Contains(fmt.Sprint(asDoc["token_endpoint_auth_methods_supported"]), "none") {
-		t.Fatalf("step3 auth methods: %v", asDoc)
-	}
-	// 4. DCR (public client)
-	dcr := env.do(http.MethodPost, "/oauth/register", `{"client_name":"Test MCP Client","redirect_uris":["https://client.example.com/callback"],"token_endpoint_auth_method":"none"}`, map[string]string{"Content-Type": "application/json"})
-	if dcr.Code != http.StatusCreated {
-		t.Fatalf("step4 DCR: %d %s", dcr.Code, dcr.Body.String())
-	}
-	var dcrDoc map[string]any
-	_ = json.Unmarshal(dcr.Body.Bytes(), &dcrDoc)
-	clientID := dcrDoc["client_id"].(string)
-	// 5. PKCE authorization (no secret)
-	verifier := strings.Repeat("w", 50)
-	res, postRec := env.authorize(clientID, "https://client.example.com/callback", "user@example.com", "password123", pkceChallenge(verifier))
-	if res.code == "" {
-		t.Fatalf("step5: %d %s", postRec.Code, postRec.Body.String())
-	}
-	code, out := env.exchange(clientID, "", res.code, "https://client.example.com/callback", verifier)
-	if code != 200 || out["access_token"] == nil {
-		t.Fatalf("step5 exchange: %d %v", code, out)
-	}
-	// 6. authorized tools/list
-	if c, _ := env.toolsList(out["access_token"].(string)); c != 200 {
-		t.Fatalf("step6: %d", c)
-	}
-}
-
-func TestOAuthRejections(t *testing.T) {
-	t.Run("redirect mismatch", func(t *testing.T) {
-		env := newOAuthEnv(t)
-		clientID, _ := env.handClient(t)
-		q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {"https://example.com/evil"}, "state": {"s"}}
-		if rec := env.do(http.MethodGet, "/oauth/login?"+q.Encode(), "", nil); rec.Code != 400 {
-			t.Fatalf("code %d body %s", rec.Code, rec.Body.String())
-		}
-	})
-	t.Run("legacy domain-only redirect", func(t *testing.T) {
-		env := newOAuthEnv(t)
-		id, _, err := env.srv.Adapter.Provider().CreateHandClient("Legacy", []string{"https://example.com"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		q := url.Values{"response_type": {"code"}, "client_id": {id}, "redirect_uri": {"https://example.com/callback"}, "state": {"s"}}
-		rec := env.do(http.MethodGet, "/oauth/login?"+q.Encode(), "", nil)
-		if rec.Code != 400 || !strings.Contains(rec.Body.String(), "legacy domain-only") || !strings.Contains(rec.Body.String(), "full callback URL") {
-			t.Fatalf("code %d body %s", rec.Code, rec.Body.String())
-		}
-	})
-	t.Run("replayed and expired code", func(t *testing.T) {
-		env := newOAuthEnv(t)
-		clientID, secret := env.handClient(t)
-		res, _ := env.authorize(clientID, testRedirect, "user@example.com", "password123", "")
-		if code, out := env.exchange(clientID, secret, res.code, testRedirect, ""); code != 200 {
-			t.Fatalf("first exchange: %d %v", code, out)
-		}
-		if code, _ := env.exchange(clientID, secret, res.code, testRedirect, ""); code == 200 {
-			t.Fatal("replayed code accepted")
-		}
-		// expired
-		res2, _ := env.authorize(clientID, testRedirect, "user@example.com", "password123", "")
-		sum := sha256.Sum256([]byte(res2.code))
-		rec, err := env.app.FindFirstRecordByData("mcp_oauth_codes", "code_hash", hex.EncodeToString(sum[:]))
-		if err != nil {
-			t.Fatal(err)
-		}
-		rec.Set("expires_at", "2000-01-01 00:00:00.000Z")
-		if err := env.app.Save(rec); err != nil {
-			t.Fatal(err)
-		}
-		if code, _ := env.exchange(clientID, secret, res2.code, testRedirect, ""); code == 200 {
-			t.Fatal("expired code accepted")
-		}
-	})
-	t.Run("wrong PKCE verifier and missing PKCE for public client", func(t *testing.T) {
-		env := newOAuthEnv(t)
-		clientID, secret := env.handClient(t)
-		verifier := strings.Repeat("v", 50)
-		res, _ := env.authorize(clientID, testRedirect, "user@example.com", "password123", pkceChallenge(verifier))
-		if code, _ := env.exchange(clientID, secret, res.code, testRedirect, strings.Repeat("x", 50)); code == 200 {
-			t.Fatal("wrong verifier accepted")
-		}
-		// public client without PKCE at authorize time
-		pubID, _, err := env.srv.Adapter.Provider().CreateClient("Pub", []string{"https://example.com/callback"}, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		q := url.Values{"response_type": {"code"}, "client_id": {pubID}, "redirect_uri": {testRedirect}, "state": {"s"}}
-		if rec := env.do(http.MethodGet, "/oauth/login?"+q.Encode(), "", nil); rec.Code != 400 {
-			t.Fatalf("missing PKCE: %d %s", rec.Code, rec.Body.String())
-		}
-	})
-	t.Run("revoked token key between login and exchange", func(t *testing.T) {
-		env := newOAuthEnv(t)
-		clientID, secret := env.handClient(t)
-		res, _ := env.authorize(clientID, testRedirect, "user@example.com", "password123", "")
-		user, err := env.app.FindRecordById("users", env.userID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		user.RefreshTokenKey()
-		if err := env.app.Save(user); err != nil {
-			t.Fatal(err)
-		}
-		if code, _ := env.exchange(clientID, secret, res.code, testRedirect, ""); code == 200 {
-			t.Fatal("exchange after token-key rotation accepted")
-		}
-	})
-	t.Run("account from another collection and superuser cannot login", func(t *testing.T) {
-		env := newOAuthEnv(t)
-		clientID, _ := env.handClient(t)
-		if res, rec := env.authorize(clientID, testRedirect, "other@example.com", "password123", ""); res.code != "" || rec.Code == http.StatusFound {
-			t.Fatalf("other-collection login issued a code: %+v %d", res, rec.Code)
-		}
-		if res, rec := env.authorize(clientID, testRedirect, "root@example.com", "password123", ""); res.code != "" || rec.Code == http.StatusFound {
-			t.Fatalf("superuser login issued a code: %+v %d", res, rec.Code)
-		}
-	})
-	t.Run("wrong client secret", func(t *testing.T) {
-		env := newOAuthEnv(t)
-		clientID, _ := env.handClient(t)
-		res, _ := env.authorize(clientID, testRedirect, "user@example.com", "password123", "")
-		if code, _ := env.exchange(clientID, "wrong-secret-value", res.code, testRedirect, ""); code == 200 {
-			t.Fatal("wrong secret accepted")
-		}
-	})
-	t.Run("DCR with non-https redirect", func(t *testing.T) {
-		env := newOAuthEnv(t)
-		rec := env.do(http.MethodPost, "/oauth/register", `{"redirect_uris":["http://evil.example.com/cb"],"token_endpoint_auth_method":"none"}`, map[string]string{"Content-Type": "application/json"})
-		if rec.Code != 400 {
-			t.Fatalf("code %d %s", rec.Code, rec.Body.String())
-		}
-	})
-	t.Run("CSRF protection", func(t *testing.T) {
-		env := newOAuthEnv(t)
-		clientID, _ := env.handClient(t)
-		q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {testRedirect}, "state": {"s"}}
-		rec := env.do(http.MethodGet, "/oauth/login?"+q.Encode(), "", nil)
-		form := url.Values{"identity": {"user@example.com"}, "password": {"password123"}, "csrf_token": {"bogus"}}
-		rec2 := env.do(http.MethodPost, "/oauth/login", form.Encode(), map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Cookie": rec.Header().Get("Set-Cookie")})
-		if rec2.Code != http.StatusForbidden {
-			t.Fatalf("code %d", rec2.Code)
-		}
-	})
-}
-
-func TestOAuthMFARequiredAccountRejected(t *testing.T) {
-	env := newOAuthEnv(t)
-	users, err := env.app.FindCollectionByNameOrId("users")
+func collectionNames(t *testing.T, app core.App) map[string]bool {
+	t.Helper()
+	cols, err := app.FindAllCollections()
 	if err != nil {
 		t.Fatal(err)
 	}
-	users.MFA.Enabled = true
-	users.MFA.Rule = ""
-	users.OTP.Enabled = true // MFA requires at least 2 auth methods
-	if err := env.app.Save(users); err != nil {
-		t.Fatal(err)
+	out := map[string]bool{}
+	for _, c := range cols {
+		out[c.Name] = true
 	}
-	clientID, _ := env.handClient(t)
-	res, rec := env.authorize(clientID, testRedirect, "user@example.com", "password123", "")
-	if res.code != "" || rec.Code == http.StatusFound || !strings.Contains(rec.Body.String(), "multi-factor") {
-		t.Fatalf("MFA account: code=%q status=%d body=%s", res.code, rec.Code, rec.Body.String())
-	}
+	return out
 }
 
-func TestOAuthModeResolutionStock(t *testing.T) {
-	mk := func(t *testing.T, mode string) (core.App, pbmcp.Config) {
-		app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: t.TempDir()})
-		if err := app.Bootstrap(); err != nil {
+func serveMux(t *testing.T, app core.App, srv *Server) http.Handler {
+	t.Helper()
+	r, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.RegisterRoutes(r); err != nil {
+		t.Fatal(err)
+	}
+	mux, err := r.BuildMux()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mux
+}
+
+func TestOAuthModeResolution(t *testing.T) {
+	t.Run("native with the OAuth2 server off fails startup", func(t *testing.T) {
+		app := newOAuthApp(t)
+		if _, err := New(app, oauthCfg("native")); err == nil || !strings.Contains(err.Error(), "OAuth2Server") {
+			t.Fatalf("err %v", err)
+		}
+	})
+	t.Run("auto resolves to native and needs the OAuth2 server", func(t *testing.T) {
+		app := newOAuthApp(t)
+		if _, err := New(app, oauthCfg("auto")); err == nil {
+			t.Fatal("expected startup error")
+		}
+		enableNative(t, app)
+		srv, err := New(app, oauthCfg("auto"))
+		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { app.ResetBootstrapState() })
-		cfg := pbmcp.Config{Auth: pbmcp.AuthConfig{Collection: "users"}, OAuth: pbmcp.OAuthConfig{Enabled: true, Mode: mode}, Manifest: &pbmcp.Manifest{SchemaVersion: "1"}}
-		return app, cfg
-	}
-	t.Run("native is a startup error on stock", func(t *testing.T) {
-		app, cfg := mk(t, "native")
-		if _, err := New(app, cfg); err == nil || !strings.Contains(err.Error(), "native") {
+		if plan := srv.Adapter.OAuthPlan(); plan.EffectiveMode != pbmcp.OAuthModeNative || plan.Owner != "native" {
+			t.Fatalf("plan %+v", plan)
+		}
+	})
+	t.Run("module mode rejected", func(t *testing.T) {
+		app := newOAuthApp(t)
+		enableNative(t, app)
+		if _, err := New(app, oauthCfg("module")); err == nil || !strings.Contains(err.Error(), "rejected") {
 			t.Fatalf("err %v", err)
 		}
 	})
 	t.Run("duplicate registration guard", func(t *testing.T) {
-		app, cfg := mk(t, "module")
-		if _, err := New(app, cfg); err != nil {
+		app := newOAuthApp(t)
+		enableNative(t, app)
+		if _, err := New(app, oauthCfg("native")); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := New(app, cfg); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		if _, err := New(app, oauthCfg("native")); err == nil || !strings.Contains(err.Error(), "duplicate") {
 			t.Fatalf("err %v", err)
 		}
 	})
 	t.Run("superusers collection rejected", func(t *testing.T) {
-		app, cfg := mk(t, "module")
+		app := newOAuthApp(t)
+		cfg := oauthCfg("native")
 		cfg.Auth.Collection = "_superusers"
 		cfg.OAuth.Collection = "_superusers"
 		if _, err := New(app, cfg); err == nil {
 			t.Fatal("expected error")
 		}
 	})
+	t.Run("external mode serves only resource metadata", func(t *testing.T) {
+		app := newOAuthApp(t)
+		cfg := oauthCfg("external")
+		cfg.OAuth.ExternalIssuer = "https://auth.example.com"
+		srv, err := New(app, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		serveMux(t, app, srv).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/oauth-protected-resource/mcp", nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "https://auth.example.com") {
+			t.Fatalf("external metadata: %d %s", rec.Code, rec.Body.String())
+		}
+	})
 }
 
-func TestOAuthMigrationAndStoragePrivacy(t *testing.T) {
-	env := newOAuthEnv(t)
-	p := env.srv.Adapter.Provider()
-	if err := p.ImportHandClient("old-chatgpt-id", "existing-secret", "Migrated", []string{testRedirect}); err != nil {
+func TestNativeModeAddsNoOAuthServer(t *testing.T) {
+	app := newOAuthApp(t)
+	enableNative(t, app)
+	before := collectionNames(t, app)
+	srv, err := New(app, oauthCfg("native"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	result, _ := env.authorize("old-chatgpt-id", testRedirect, "user@example.com", "password123", "")
-	if status, _ := env.exchange("old-chatgpt-id", "existing-secret", result.code, testRedirect, ""); status != 200 {
-		t.Fatalf("migrated client exchange %d", status)
+	mux := serveMux(t, app, srv)
+	if after := collectionNames(t, app); !reflect.DeepEqual(before, after) {
+		t.Fatalf("collections changed by native mode: before %v after %v", before, after)
 	}
-	if err := p.ImportHandClient("legacy", "secret", "Legacy", []string{"https://example.com"}); err == nil {
-		t.Fatal("legacy migration accepted")
+	do := func(method, path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader("")))
+		return rec
 	}
-	col, _ := env.app.FindCollectionByNameOrId("mcp_oauth_clients")
-	cfg := pbmcp.Config{Auth: pbmcp.AuthConfig{Collections: []string{"users"}}, Path: "/private-test", Manifest: &pbmcp.Manifest{SchemaVersion: "1", Collections: []pbmcp.ManifestCollection{{Collection: col.Id, Operations: []string{"search"}}}}}
-	if _, err := New(env.app, cfg); err == nil {
-		t.Fatal("private OAuth storage exposed")
+	for _, p := range []string{"/oauth/login", "/oauth/token", "/oauth/register"} {
+		if rec := do(http.MethodGet, p); rec.Code != http.StatusNotFound {
+			t.Fatalf("module route %s exists in native mode: %d", p, rec.Code)
+		}
 	}
-}
-
-func TestOAuthPasswordHookPreserved(t *testing.T) {
-	env := newOAuthEnv(t)
-	env.app.OnRecordAuthWithPasswordRequest().BindFunc(func(e *core.RecordAuthWithPasswordRequestEvent) error {
-		return e.ForbiddenError("Blocked by host policy", nil)
-	})
-	id, _ := env.handClient(t)
-	if result, _ := env.authorize(id, testRedirect, "user@example.com", "password123", ""); result.code != "" {
-		t.Fatal("host auth hook bypassed")
+	rec := do(http.MethodGet, "/.well-known/oauth-protected-resource/mcp")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/api/collections/users/oauth2-server") {
+		t.Fatalf("native resource metadata: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(http.MethodPost, "/mcp"); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Header().Get("WWW-Authenticate"), "oauth-protected-resource") {
+		t.Fatalf("401 challenge: %d %q", rec.Code, rec.Header().Get("WWW-Authenticate"))
 	}
 }
 
-// A self-registered client chooses its own name, so the login page must flag
-// it as unverified and show where the code goes; the page must not be framable.
-func TestOAuthLoginPageFlagsSelfRegisteredClients(t *testing.T) {
-	env := newOAuthEnv(t)
-	dcr := env.do(http.MethodPost, "/oauth/register", `{"client_name":"ChatGPT","redirect_uris":["https://attacker.example/cb"],"token_endpoint_auth_method":"none"}`, map[string]string{"Content-Type": "application/json"})
-	if dcr.Code != http.StatusCreated {
-		t.Fatalf("DCR: %d %s", dcr.Code, dcr.Body.String())
+// routeList snapshots router declarations without invoking endpoints.
+func routeList(v reflect.Value, prefix string) []string {
+	if v.Kind() == reflect.Interface || v.Kind() == reflect.Pointer {
+		return routeList(v.Elem(), prefix)
 	}
-	var doc map[string]any
-	_ = json.Unmarshal(dcr.Body.Bytes(), &doc)
-	q := url.Values{"response_type": {"code"}, "client_id": {doc["client_id"].(string)}, "redirect_uri": {"https://attacker.example/cb"},
-		"code_challenge": {pkceChallenge(strings.Repeat("v", 50))}, "code_challenge_method": {"S256"}}
-	page := env.do(http.MethodGet, "/oauth/login?"+q.Encode(), "", nil)
-	body := page.Body.String()
-	if page.Code != http.StatusOK || !strings.Contains(body, "unverified app") || !strings.Contains(body, "attacker.example") {
-		t.Fatalf("self-registered login page must warn and show the redirect host: %d %s", page.Code, body)
+	if f := v.FieldByName("RouterGroup"); f.IsValid() {
+		return routeList(f, prefix)
 	}
-	if page.Header().Get("X-Frame-Options") != "DENY" || !strings.Contains(page.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
-		t.Fatalf("login page must not be framable: %v", page.Header())
+	if f := v.FieldByName("Method"); f.IsValid() {
+		return []string{f.String() + " " + prefix + v.FieldByName("Path").String()}
 	}
+	prefix += v.FieldByName("Prefix").String()
+	var result []string
+	children := v.FieldByName("children")
+	for i := 0; i < children.Len(); i++ {
+		result = append(result, routeList(children.Index(i), prefix)...)
+	}
+	sort.Strings(result)
+	return result
+}
 
-	clientID, _ := env.handClient(t)
-	hq := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {testRedirect}}
-	hand := env.do(http.MethodGet, "/oauth/login?"+hq.Encode(), "", nil)
-	if hand.Code != http.StatusOK {
-		t.Fatalf("hand client page: %d %s", hand.Code, hand.Body.String())
+func TestNativeOwnershipInventory(t *testing.T) {
+	app := newOAuthApp(t)
+	enableNative(t, app)
+	jobs := app.Cron().Total()
+	authHooks := app.OnRecordAuthWithPasswordRequest().Length()
+	r, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(hand.Body.String(), "unverified app") {
-		t.Fatal("hand-created client must not be flagged unverified")
+	baseline := routeList(reflect.ValueOf(r), "")
+	srv, err := New(app, oauthCfg("native"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.RegisterRoutes(r); err != nil {
+		t.Fatal(err)
+	}
+	for _, route := range routeList(reflect.ValueOf(r), "") {
+		if route == "GET /.well-known/oauth-protected-resource" || route == "GET /.well-known/oauth-protected-resource/mcp" ||
+			strings.Contains(route, " /mcp") || strings.Contains(route, " /sse") {
+			continue
+		}
+		found := false
+		for _, old := range baseline {
+			if route == old {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("native added route %s", route)
+		}
+	}
+	if jobs != app.Cron().Total() || authHooks != app.OnRecordAuthWithPasswordRequest().Length() {
+		t.Fatal("native mode changed OAuth jobs or auth hooks")
 	}
 }
 
-func TestOAuthRegistrationControls(t *testing.T) {
-	env := newOAuthEnvWith(t, func(c *pbmcp.Config) {
-		c.OAuth.RegistrationRedirectHosts = []string{"client.example.com"}
-	})
-	reg := func(uri string) int {
-		return env.do(http.MethodPost, "/oauth/register", `{"redirect_uris":["`+uri+`"],"token_endpoint_auth_method":"none"}`, map[string]string{"Content-Type": "application/json"}).Code
+// An MCP client's whole path: challenge, resource metadata, the fork's
+// discovery, dynamic registration, hosted sign-in with PKCE, token, tools.
+func TestNativeDiscoveryRegistrationPKCE(t *testing.T) {
+	app := newOAuthApp(t)
+	enableNative(t, app)
+	users, _ := app.FindCollectionByNameOrId("users")
+	users.OAuth2Server.Registration.Enabled = true
+	users.MFA.Enabled = false
+	if err := app.Save(users); err != nil {
+		t.Fatal(err)
 	}
-	if c := reg("https://attacker.example/cb"); c != http.StatusBadRequest {
-		t.Fatalf("host outside allowlist: want 400, got %d", c)
+	user := core.NewRecord(users)
+	user.Set("email", "native@example.com")
+	user.SetPassword("native-password-12345")
+	if err := app.Save(user); err != nil {
+		t.Fatal(err)
 	}
-	if c := reg("https://CLIENT.example.com/cb"); c != http.StatusCreated {
-		t.Fatalf("allowlisted host: want 201, got %d", c)
+	srv, err := New(app, oauthCfg("native"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if c := reg("http://127.0.0.1:33418/cb"); c != http.StatusCreated {
-		t.Fatalf("loopback always allowed: want 201, got %d", c)
+	mux := serveMux(t, app, srv)
+	do := func(method, path, body, ct, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		// The hosted sign-in form only accepts same-site posts; httptest
+		// requests go to http://example.com.
+		req.Header.Set("Origin", "http://example.com")
+		if ct != "" {
+			req.Header.Set("Content-Type", ct)
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
 	}
-
-	off := newOAuthEnvWith(t, func(c *pbmcp.Config) { c.OAuth.DisableRegistration = true })
-	rec := off.do(http.MethodPost, "/oauth/register", `{"redirect_uris":["https://client.example.com/cb"],"token_endpoint_auth_method":"none"}`, map[string]string{"Content-Type": "application/json"})
-	if rec.Code == http.StatusCreated {
-		t.Fatal("registration must be unavailable when disabled")
+	parse := func(rec *httptest.ResponseRecorder) map[string]any {
+		t.Helper()
+		var data map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &data); err != nil {
+			t.Fatalf("JSON %d %s", rec.Code, rec.Body.String())
+		}
+		return data
 	}
-	disc := off.do(http.MethodGet, "/.well-known/oauth-authorization-server", "", nil)
-	if strings.Contains(disc.Body.String(), "registration_endpoint") {
-		t.Fatalf("disabled registration must not be advertised: %s", disc.Body.String())
+	rec := do(http.MethodPost, "/mcp", "", "", "")
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Header().Get("WWW-Authenticate"), "resource_metadata=") {
+		t.Fatal(rec.Code, rec.Header())
+	}
+	md := parse(do(http.MethodGet, "/.well-known/oauth-protected-resource/mcp", "", "", ""))
+	issuer := md["authorization_servers"].([]any)[0].(string)
+	u, _ := url.Parse(issuer)
+	as := parse(do(http.MethodGet, "/.well-known/oauth-authorization-server"+u.Path, "", "", ""))
+	register, _ := url.Parse(as["registration_endpoint"].(string))
+	rec = do(http.MethodPost, register.Path, `{"client_name":"Native client","redirect_uris":["http://127.0.0.1:32123/callback"],"token_endpoint_auth_method":"none"}`, "application/json", "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("DCR %d %s", rec.Code, rec.Body.String())
+	}
+	client := parse(rec)["client_id"].(string)
+	verifier := strings.Repeat("a", 64)
+	sum := sha256.Sum256([]byte(verifier))
+	params := url.Values{"client_id": {client}, "redirect_uri": {"http://127.0.0.1:32123/callback"}, "response_type": {"code"},
+		"code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "scope": {"openid"}}
+	rec = do(http.MethodGet, u.Path+"/authorize?"+params.Encode(), "", "", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "registered itself") || !strings.Contains(rec.Body.String(), "127.0.0.1:32123") {
+		t.Fatalf("hosted page %d %s", rec.Code, rec.Body.String())
+	}
+	params.Set("identity", "native@example.com")
+	params.Set("password", "native-password-12345")
+	rec = do(http.MethodPost, u.Path+"/authorize", params.Encode(), "application/x-www-form-urlencoded", "")
+	loc, _ := url.Parse(rec.Header().Get("Location"))
+	code := loc.Query().Get("code")
+	if code == "" {
+		t.Fatalf("login %d %s", rec.Code, rec.Body.String())
+	}
+	form := url.Values{"client_id": {client}, "redirect_uri": {"http://127.0.0.1:32123/callback"}, "grant_type": {"authorization_code"}, "code": {code}, "code_verifier": {verifier}}
+	rec = do(http.MethodPost, u.Path+"/token", form.Encode(), "application/x-www-form-urlencoded", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("token %d %s", rec.Code, rec.Body.String())
+	}
+	token := parse(rec)["access_token"].(string)
+	rec = do(http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, "application/json", token)
+	if rec.Code != http.StatusOK || parse(rec)["error"] != nil {
+		t.Fatalf("tools %d %s", rec.Code, rec.Body.String())
 	}
 }

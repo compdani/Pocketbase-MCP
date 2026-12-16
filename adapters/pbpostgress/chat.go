@@ -101,6 +101,7 @@ type chatMount struct {
 	runner  *chat.Runner
 	store   chat.Store
 	router  *catalog.Router
+	managed bool
 	// stopSweep cancels the proposal expiry sweep; sweepDone closes once the
 	// sweep goroutine has exited, so shutdown can wait for it.
 	stopSweep context.CancelFunc
@@ -310,7 +311,7 @@ func (s *Server) EnableChat(cfg ChatConfig) error {
 		}
 		return fmt.Errorf("pbpostgress: chat handler: %w", err)
 	}
-	mount := &chatMount{prefix: prefix, handler: handler, runner: runner, store: store, router: router}
+	mount := &chatMount{prefix: prefix, handler: handler, runner: runner, store: store, router: router, managed: cfg.ManageProviders}
 	s.chat = mount
 
 	// Expired proposals are ended in the background: no client is required to

@@ -23,6 +23,7 @@ it.
 10. [Limits](#10-limits)
 11. [Context window and summaries](#11-context-window-and-summaries)
 12. [Importing history](#12-importing-history)
+13. [Tool discovery and tool hints](#13-tool-discovery-and-tool-hints)
 
 ## 1. Turning it on
 
@@ -90,6 +91,7 @@ recovers from a previous crash (section 4) and mounts the API.
 | `AcceptOtherImages` | Also store BMP, TIFF, ICO, HEIC and AVIF images (section 7). |
 | `TargetCheck` | Optional check that a caller may use a conversation's target record. |
 | `TurnContext`, `MaxContextBytes` | Accept a page context object on each turn (section 3), up to 16 KiB by default. Off means a turn with a context is rejected. |
+| `ToolHints` | Accept `toolHints` on each turn and serve `GET /tools` (section 13). Off means a turn with hints is rejected. |
 
 Startup refuses inconsistent settings: proposals without `AllowWrites` (when
 server writes are possible), proposals or uploads with a store or runner that
@@ -114,7 +116,8 @@ ever read from that header, never from a URL.
 | `POST /conversations` | Create one, optionally tied to a target record |
 | `POST /conversations/actions/import` | Import a thread the browser kept (`Imports` on; section 12) |
 | `GET /conversations/{id}` | Transcript plus open proposals (`proposals`), the 50 most recent decided ones (`decidedProposals`, proposals on) and `context` when the window is managed (section 11) |
-| `GET /conversations/{id}/context` | How full the conversation's context is (section 11) |
+| `GET /conversations/{id}/context` | How full the conversation's context is (section 11), and the latest request's tool surface |
+| `GET /tools?q=&limit=` | The caller's tools, names and descriptions only, sorted by name or ranked for `q` (`ToolHints` on; section 13) |
 | `POST /conversations/{id}/compact` | Summarize the older messages now (summaries on; section 11) |
 | `PATCH /conversations/{id}` | Rename |
 | `DELETE /conversations/{id}` | Cancel active work, then delete it with its proposals and uploads |
@@ -533,6 +536,51 @@ one model with `{model}`, and `send()` checks the model it sends to.
 
 ### Managing providers
 
+On the pb-postgress fork, superusers can open **MCP Models** from the top
+**Extensions** menu or from **Settings → Extensions** to manage providers,
+model lists, and defaults. In the fork example, start with
+`MCP_CHAT_MANAGE=true` or set `MCP_CHAT_PROVIDERS_FILE` to seed the catalog on
+first boot. To store API keys or ChatGPT credentials, set `PB_ENCRYPTION_KEY`
+and pass `--encryptionEnv PB_ENCRYPTION_KEY` when starting the example.
+Changes take effect as soon as they are saved.
+
+In your own fork app, set `ChatConfig.ManageProviders` and call
+`srv.RegisterModelSettings(se)` in `OnServe` after `srv.RegisterRoutes(se.Router)`.
+The adapter and the host app use the [fork version pinned for dashboard
+extensions](operations.md#pinned-versions).
+
+On PocketBase (the compdani/PocketBase fork the adapter requires), the page is
+optional too and lives only in the Settings sidebar: **Settings → Extensions →
+MCP Models**, at `/_/#/settings/extensions/pbmcp-models`. It is not added to
+the top bar. Register it the same way:
+
+```go
+app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+    srv, err := pb.New(se.App, cfg)
+    if err != nil {
+        return err
+    }
+    if err := srv.EnableChat(pb.ChatConfig{ManageProviders: true /* ... */}); err != nil {
+        return err
+    }
+    if err := srv.RegisterRoutes(se.Router); err != nil {
+        return err
+    }
+    if err := srv.RegisterModelSettings(se); err != nil { // optional
+        return err
+    }
+    return se.Next()
+})
+```
+
+Without `ManageProviders` it adds nothing and returns nil. It registers a
+superuser-only `GET /api/pbmcp/model-settings` route (the page reads the
+provider API's path from it) and the page's script, which, like every
+dashboard extension asset, is public. Register it once per app; a second
+call is an error. In the stock example, start with `MCP_CHAT_MANAGE=true`
+or set `MCP_CHAT_PROVIDERS_FILE`. To store API keys or ChatGPT credentials,
+set `PB_ENCRYPTION_KEY` and pass `--encryptionEnv PB_ENCRYPTION_KEY`.
+
 The settings API follows these rules:
 
 - **Create never replaces.** `POST /providers` with an id that already exists
@@ -824,7 +872,7 @@ stores implement `chat.ImportStore`.
   `POST /conversations/actions/import` takes `{sourceId, title?, createdAt?,
   messages: [{role: "user" | "assistant", text, createdAt?}]}`, up to 8 MiB
   (`MaxImportBytes`). Each message must also fit the store's message limit:
-  4 MiB on stock PocketBase and on the fork. A larger one makes
+  4 MiB on PocketBase and on pb-postgress. A larger one makes
   the import a `400` naming the message. Only user and assistant text is accepted, so a browser
   can't write tool results or notices. The client method is
   `client.importConversation(...)`.
@@ -837,3 +885,97 @@ servers sharing a database don't coordinate imports. Messages keep their order: 
 with a time before the previous one's, is placed a millisecond after it. An
 untitled import is titled from its first user message. At most 2,000 messages
 and 32 MiB per import.
+
+## 13. Tool discovery and tool hints
+
+Every visible collection adds up to five generated tools (search, fetch,
+create, update, delete), plus the host's custom tools. Without discovery,
+every schema goes with every request, so a caller with 20 collections pays
+for about 100 tool definitions to ask "what's my newest order?". Discovery
+keeps that cost close to flat as the surface grows, the same way on every
+provider, because the runner decides what each request carries.
+
+**Turning it on.** Set `RunnerConfig.ToolDiscovery` (through
+`ChatConfig.RunnerConfig` in the adapters):
+
+```go
+RunnerConfig: chat.RunnerConfig{
+    ToolDiscovery: &chat.ToolDiscoveryConfig{
+        Pinned:   []string{"describe_access"},          // always offered
+        Keywords: map[string][]string{                    // words users say
+            "search_billing_documents": {"invoice", "receipt"},
+        },
+    },
+},
+```
+
+A turn whose caller has at most `MinTools` tools (default 16) gets all of
+them, as before. Above that, the first request offers:
+
+1. `find_tools`, a meta tool whose description lists every tool name;
+2. the `Pinned` tools;
+3. the turn's suggested tools (`TurnSetup.SuggestTools`, then the browser's
+   `toolHints.tools`), when the caller has them;
+4. up to `Sticky` (default 8) tools the conversation called recently;
+5. the `Preload` (default 6) best matches for the user's message plus the
+   hints' topics.
+
+The model calls `find_tools` with a few words, or exact tool names, to load
+more: up to `SearchResults` (default 8) matches, whose full schemas are
+offered from the next step on. A call to a tool the caller has but that isn't
+loaded yet still runs (and loads it). Loaded tools stay loaded for the rest of
+the turn and new ones are appended, so the tool list only grows within a turn
+and a provider's prompt cache keeps its prefix. `find_tools` shows up in the
+event stream like any tool (`tool.started`, `tool.completed`); it never
+reaches the executor and is never planned as a proposal.
+
+Ranking is BM25 over each tool's name, keywords, description and schema words
+(property names, their descriptions and enum values, so generic-mode
+`collection` enums count), with light stemming. `ToolDiscoveryConfig.Ranker`
+replaces it: implement `chat.ToolRanker` to blend in embeddings for a hybrid
+ranker, typically mixing your scores with `chat.LexicalRanker`'s.
+
+`TurnSetup.ToolDiscovery` turns discovery off (`false`) or on (`true`) for a
+single turn, for example for a screen with a fixed, small task.
+
+**Nothing is widened.** Discovery and hints only decide which of the caller's
+tools a request describes. Every listing still comes from the caller's
+executor, after `TurnSetup.Tools`, on every step; every call still goes
+through its permission checks, validation and proposal review. A hidden or
+unknown tool is never offered, named or run.
+
+**Measuring it.** `GET /conversations/{id}/context` (and the conversation
+detail's `context`) carries `tools: {offered, available, tokens, discovery}`
+for the latest request: how many definitions it sent, out of how many, and
+their estimated tokens. Compare it with discovery off to see what it saves.
+
+**Tool hints from the front end.** With `ToolHints` on, a turn may carry:
+
+```json
+{"text": "raise it to 40", "toolHints": {"tools": ["update_listings"], "topics": ["listings", "pricing"]}}
+```
+
+`tools` (at most 16 names) are loaded first and named to the model in a short
+system-prompt note ("Tools that fit what the user is doing on this screen:
+..."), with or without discovery. Only names of tools the caller has reach
+the prompt; anything else is dropped silently. `topics` (at most 8) join the
+user's message in the first ranking. Each value is at most 200 characters.
+`/status` reports `features.toolHints`, `features.toolDiscovery` and
+`limits.maxToolHints` / `maxToolHintTopics`. Hints are not stored. `Setup`
+receives them as `TurnInput.ToolHints` and may replace them with
+`TurnSetup.ToolHints`.
+
+Good sources of hints: the actions of the current screen (an edit page
+suggests its collection's `update_` tool), a tool picker or slash command in
+the composer, and the collection or feature the page shows as a topic.
+`GET /tools` lists the caller's tools for such a picker, without schemas:
+sorted by name, or ranked for `?q=` (best first, 20 by default, `limit` up to
+200). It lists what the caller's executor offers; a `Setup` hook may still
+hide some tools in a particular turn.
+
+The browser client sends hints with `client.submitTurn(id, {text, toolHints})`
+and lists tools with `client.listTools({q, limit})`. `ChatController` takes a
+`toolHints` function, read once per send like `context`, and `send(text,
+{toolHints})` overrides it; both are sent only to a server that reports
+`features.toolHints`. The Swift package has the same: `ChatToolHints`,
+`ChatClient.listTools(query:limit:)` and `ChatController(toolHints:)`.

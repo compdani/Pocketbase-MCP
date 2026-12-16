@@ -1117,6 +1117,56 @@ test('send carries page context only when the server accepts it', async () => {
   }
 });
 
+test('send carries tool hints only when the server accepts them', async () => {
+  for (const accepts of [true, false]) {
+    const client = makeClient();
+    client.statusResult = { ...STATUS, features: { ...STATUS.features, toolHints: accepts } };
+    client.detailResult = detail(conversation('c1'), []);
+    client.submitResult = { turn: turn('queued'), created: true };
+    client.streamTurn = async () => ({ lastSeq: 0, terminal: true });
+    let reads = 0;
+    const controller = new ChatController({
+      client,
+      toolHints: () => {
+        reads += 1;
+        return { tools: ['update_listings'], topics: ['listings'] };
+      },
+    });
+    await controller.init();
+    await controller.open('c1');
+
+    await controller.send('one');
+    await settle(controller);
+    await controller.send('two', { toolHints: { tools: ['fetch_orders'] } });
+    await settle(controller);
+
+    const sent = client.calls.filter((c) => c.method === 'submitTurn').map((c) => c.options.toolHints);
+    if (accepts) {
+      assert.deepEqual(sent, [{ tools: ['update_listings'], topics: ['listings'] }, { tools: ['fetch_orders'] }]);
+      assert.equal(reads, 1);
+    } else {
+      assert.deepEqual(sent, [undefined, undefined]);
+      assert.equal(reads, 0);
+    }
+  }
+});
+
+test('the context status keeps the tool surface', async () => {
+  const client = makeClient();
+  client.detailResult = {
+    ...detail(conversation('c1'), []),
+    context: contextStatus({ tools: { offered: 9, available: 32, tokens: 1800, discovery: true } }),
+  };
+  const controller = new ChatController({ client });
+  await controller.init();
+  await controller.open('c1');
+  assert.deepEqual(controller.state.context.tools, { offered: 9, available: 32, tokens: 1800, discovery: true });
+});
+
+test('the toolHints option must be a function', () => {
+  assert.throws(() => new ChatController({ client: makeClient(), toolHints: { tools: [] } }), TypeError);
+});
+
 test('the context option must be a function', () => {
   assert.throws(() => new ChatController({ client: makeClient(), context: { route: '/' } }), TypeError);
 });

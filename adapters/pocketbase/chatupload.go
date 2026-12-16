@@ -124,7 +124,7 @@ func (s *ChatStore) CreateUpload(ctx context.Context, owner chat.OwnerKey, u cha
 		ts := s.chatUploadTime()
 		rec.Set(chatFieldCreatedAt, ts)
 		rec.Set(chatFieldUpdatedAt, ts)
-		if err := tx.SaveWithContext(ctx, rec); err != nil {
+		if err := tx.WithContext(ctx).Save(rec); err != nil {
 			if chatUniqueViolation(err) {
 				return chat.ErrConflict
 			}
@@ -268,7 +268,7 @@ func chatDeleteConversationUploads(ctx context.Context, app core.App, collection
 		return fmt.Errorf("chat store: list %s for delete: %w", collection, err)
 	}
 	for _, rec := range recs {
-		if err := app.DeleteWithContext(ctx, rec); err != nil {
+		if err := app.WithContext(ctx).Delete(rec); err != nil {
 			return fmt.Errorf("chat store: delete upload %q: %w", rec.Id, err)
 		}
 	}

@@ -5,27 +5,28 @@ Deploying and running the module. How it works is in
 
 ## Pinned versions
 
-Updated 2026-11-20.
+Updated 2026-12-15.
 
 | Item | Pin |
 |---|---|
 | Root module | `github.com/compdani/pocketbase-mcp`, standard library only, `go 1.26` |
-| Stock PocketBase | `ganigeorgiev.com/pocketbase/pocketbase v0.41.1` and `ganigeorgiev.com/pocketbase/dbx v1.13.0`. PocketBase moved to this host at v0.41; v0.40.1 and earlier were `github.com/pocketbase/pocketbase`. |
-| Fork | `github.com/compdani/pb-postgress` `master` at `9d70530d` (merge of PR #6, `remove-mysql`), tagged and pinned as `v0.41.7`. PostgreSQL only from this tag on. |
+| PocketBase | The [compdani/PocketBase](https://github.com/compdani/PocketBase/releases/tag/v0.1.0) fork `v0.1.0` (upstream `v0.43.0`), through `replace ganigeorgiev.com/pocketbase/pocketbase => github.com/compdani/PocketBase v0.1.0`, with `ganigeorgiev.com/pocketbase/dbx v1.14.0`. Required by `adapters/pocketbase` and `examples/stock`. `auth/stockoauth` still builds against upstream `v0.41.1`. |
+| Fork | `github.com/compdani/pb-postgress v0.41.8-0.20261203144255-59caac38517e`, including the dashboard extension page hooks. PostgreSQL only. |
 | Go toolchain | `go1.26.5`. Modules that depend on PocketBase (adapters, `auth/stockoauth`, examples) declare `go 1.27` and switch to `go1.27.0` automatically. |
-| Databases tested | SQLite (stock), PostgreSQL 14 (fork). The fork no longer supports MySQL. |
+| Databases tested | SQLite (PocketBase fork), PostgreSQL 14 (pb-postgress). pb-postgress no longer supports MySQL. |
 
-Each adapter and example picks its PocketBase with its own `go.mod` (the fork
-through a `replace`). The repository's `go.work` includes both adapters and
-both examples; that works because stock PocketBase and the fork have different
-module paths. If the fork moves to stock's path, the workspace must drop one of
-them.
+Each adapter and example picks its fork with a `replace` in its own `go.mod`,
+and a host app needs the same `replace` in its `go.mod`: Go never applies a
+dependency's replaces. The repository's `go.work` includes both adapters and
+both examples; that works because the two forks have different module paths.
+If pb-postgress moves to `ganigeorgiev.com/pocketbase/pocketbase`, the
+workspace must drop one of them.
 
 To try unmerged fork changes, point the fork modules at a local checkout for
 the time being (`go mod edit -replace github.com/pocketbase/pocketbase=../path/to/pb-postgress`)
 and don't commit that change.
 
-## Deployment checklist (fork)
+## Deployment checklist (pb-postgress)
 
 1. **Back up first.** The fork's migration that hashes OAuth client secrets
    can't be undone. Back up the database and save any client secrets you still
@@ -133,8 +134,8 @@ IP per hour:
 
 | Host | Setting | Default | Window |
 |---|---|---|---|
-| Stock (`auth/stockoauth`) | `Config.RegistrationPerHourPerIP` | 10 | rolling hour |
-| Fork | the auth collection's `registration.rateLimit` (counted per collection) | 10 (when 0) | clock hour |
+| Both forks (native OAuth) | the auth collection's `registration.rateLimit` (counted per collection) | 10 (when 0) | clock hour |
+| Legacy `auth/stockoauth` | `Config.RegistrationPerHourPerIP` | 10 | rolling hour |
 
 Both use PocketBase's `RealIP()`. Behind a reverse proxy, configure
 PocketBase's trusted-proxy headers, or every registration looks like it comes
@@ -184,8 +185,8 @@ which only exists once it is tagged.
 The root module and the submodules (`auth/stockoauth`, `adapters/pocketbase`,
 `adapters/pbpostgress`) are released together, with one version:
 
-1. Set every submodule's `require` of `github.com/compdani/pocketbase-mcp` (and
-   `adapters/pocketbase`'s `auth/stockoauth`) to the new version. No
+1. Set every submodule's `require` of `github.com/compdani/pocketbase-mcp` to
+   the new version (`adapters/pocketbase` no longer requires `auth/stockoauth`). No
    `replace` for this repo goes in a submodule's `go.mod`: Go ignores a
    dependency's replaces, so another module would fail to build.
 2. Run the tests above, then commit.
@@ -253,23 +254,59 @@ A host that passed it together with a single `Provider` or a custom runner,
 where it used to be ignored, now fails at startup: drop one of the two.
 
 A host then needs only `go get
-github.com/compdani/pocketbase-mcp/adapters/pocketbase@v0.1.6`. A host on the
-fork also needs the adapter's `replace github.com/pocketbase/pocketbase =>
-github.com/compdani/pb-postgress v0.41.7` in its own `go.mod`, because that
-replace is not inherited either.
+github.com/compdani/pocketbase-mcp/adapters/pocketbase@v0.1.6` plus the
+adapter's fork `replace` in its own `go.mod`, because a replace is not
+inherited: `replace ganigeorgiev.com/pocketbase/pocketbase =>
+github.com/compdani/PocketBase v0.1.0` for `adapters/pocketbase`, and the
+pb-postgress pin above for `adapters/pbpostgress`.
+
+## Moving the PocketBase adapter to the compdani/PocketBase fork
+
+From this release on, `adapters/pocketbase` requires the fork and uses its
+OAuth2 server instead of `auth/stockoauth`. An app upgrading from upstream
+PocketBase v0.41.1 with module OAuth:
+
+1. **Point PocketBase at the fork** in the app's `go.mod`:
+   `require ganigeorgiev.com/pocketbase/pocketbase v0.43.0` and
+   `replace ganigeorgiev.com/pocketbase/pocketbase => github.com/compdani/PocketBase v0.1.0`,
+   then `go mod tidy`. Imports don't change.
+2. **Fix the v0.43 API changes** in the app's own code: the `...WithContext`
+   app methods are gone (`app.SaveWithContext(ctx, m)` becomes
+   `app.WithContext(ctx).Save(m)`, likewise `Delete`, `SaveNoValidate`,
+   `Validate`, `CreateBackup` and `RestoreBackup`), hook events lose their
+   `Context` field (use `e.App.Context()`), and validators and field
+   validation drop their `ctx` argument. See the fork's `CHANGELOG.md`.
+3. **Turn on the collection's OAuth2 server** (Options → OAuth2 server), with
+   Dynamic client registration if MCP clients register themselves, and
+   `rootDiscovery` if a client only reads root discovery documents.
+4. **Change `OAuthConfig.Mode`** from `module` to `auto` (or `native`).
+   `module` is now a startup error. `Adapter.Provider()` is gone.
+5. **Reconnect the clients.** Module OAuth's clients and codes (its own
+   collections) aren't carried over and can be deleted once nothing uses
+   them. Re-create hand-made clients (ChatGPT) as OAuth2 server clients and
+   enter the new ID and secret in the client; self-registering clients
+   register again on their next sign-in. The issuer moves from the app root to
+   `<base>/api/collections/<collection>/oauth2-server`, and `/oauth/login`,
+   `/oauth/token`, `/oauth/userinfo` and `/oauth/register` stop existing.
+   Existing PocketBase tokens keep working until they expire.
+
+Chat apps can also register the optional model settings page
+(`srv.RegisterModelSettings(se)`; see
+[chat.md](chat.md#managing-providers)).
 
 ## Migrating from customjs
 
 customjs becomes the first app on this module. Keep what ChatGPT is
 configured against:
 
-- **Same PocketBase:** the stock adapter now builds against v0.41.1 on the
-  new `ganigeorgiev.com` path. Move customjs off v0.40.1 first if it is
-  still there; one binary can't contain both module paths.
-- **Same paths:** `/mcp`, `/sse`, `/oauth/login`, `/oauth/token`,
-  `/oauth/userinfo` and root discovery, through config.
-- **Same clients:** import each `oauth_apps` record with its full callback
-  URLs using `stockoauth.ImportHandClient`; secrets are re-hashed.
+- **PocketBase fork:** the adapter requires compdani/PocketBase v0.1.0
+  (upstream v0.43.0), so customjs moves to it first (see the section above);
+  one binary can't contain both module paths.
+- **Same MCP paths:** `/mcp` and `/sse`. Sign-in moves to the auth
+  collection's OAuth2 server, so `/oauth/*` goes away; turn on
+  `rootDiscovery` for clients that read root discovery documents.
+- **Clients:** re-create each `oauth_apps` record as an OAuth2 server client
+  with its full callback URLs and give ChatGPT the new ID and secret.
 - **Config mapping:** `collectionPresets` and `collectionOrder` become a
   manifest, `mcp_tool_mode` becomes `toolMode`, and `mcp_write_roles` becomes
   a `field:role:<value>` policy.

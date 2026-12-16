@@ -58,7 +58,7 @@ func main() {
 		AliasPaths:  []string{"/sse"},
 		PublicURL:   publicURL,
 		Auth:        pbmcp.AuthConfig{Collection: "users", AllowSuperusers: false},
-		OAuth:       pbmcp.OAuthConfig{Enabled: true, Mode: pbmcp.OAuthModeModule, PublicBaseURL: publicURL},
+		OAuth:       pbmcp.OAuthConfig{Enabled: true, Mode: pbmcp.OAuthModeNative, PublicBaseURL: publicURL},
 		Manifest:    loadManifest(),
 		AllowWrites: allowWrites,
 	}
@@ -86,6 +86,39 @@ func main() {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		// The manifest names items and reports, so a fresh data directory has
 		// to contain them before the adapter validates the manifest.
+		// Enable PocketBase's built-in OAuth2Server on the users collection
+		// (fixture setup; the MCP module itself adds no OAuth storage).
+		if os.Getenv("MCP_SEED_NATIVE_OAUTH") != "false" {
+			users, err := se.App.FindCollectionByNameOrId("users")
+			if err != nil {
+				return err
+			}
+			if !users.OAuth2Server.Enabled {
+				redirect := os.Getenv("MCP_OAUTH_REDIRECT_URI")
+				if redirect == "" {
+					redirect = "https://example.com/callback"
+				}
+				secret := os.Getenv("MCP_OAUTH_CLIENT_SECRET")
+				if secret == "" {
+					secret = "dev-oauth-secret-0123456789abcdef"
+				}
+				users.OAuth2Server = core.OAuth2ServerConfig{
+					Enabled: true, CodeDuration: 600,
+					Registration: core.OAuth2ServerRegistrationConfig{Enabled: true, RateLimit: 10},
+					Clients:      []core.OAuth2ServerClient{{Id: "chatgpt-dev", Name: "ChatGPT", Secret: secret, RedirectURIs: []string{redirect}}},
+				}
+				if err := se.App.Save(users); err != nil {
+					return err
+				}
+				log.Printf("enabled native OAuth2Server on users (client_id=chatgpt-dev redirect_uri=%s)", redirect)
+			} else if !users.OAuth2Server.Registration.Enabled {
+				users.OAuth2Server.Registration.Enabled = true
+				users.OAuth2Server.Registration.RateLimit = 10
+				if err := se.App.Save(users); err != nil {
+					return err
+				}
+			}
+		}
 		if err := ensureManifestCollections(se.App); err != nil {
 			return err
 		}
@@ -117,28 +150,10 @@ func main() {
 		if err := srv.RegisterRoutes(se.Router); err != nil {
 			return err
 		}
-		// Seed a hand-created confidential client (ChatGPT baseline). The
-		// secret is printed once, only when the client is first created.
-		if os.Getenv("MCP_SEED_OAUTH_CLIENT") != "false" {
-			if prov := srv.Adapter.Provider(); prov != nil {
-				name := "ChatGPT"
-				if _, err := se.App.FindFirstRecordByData(prov.Config().ClientsCollection(), "name", name); err != nil {
-					redirect := os.Getenv("MCP_OAUTH_REDIRECT_URI")
-					if redirect == "" {
-						redirect = "https://example.com/callback"
-					}
-					id, secret, err := prov.CreateHandClient(name, []string{redirect})
-					if err != nil {
-						return err
-					}
-					credentials, _ := json.Marshal(map[string]string{"client_id": id, "client_secret": secret, "redirect_uri": redirect})
-					path := filepath.Join(se.App.DataDir(), "mcp-client.json")
-					if err := os.WriteFile(path, credentials, 0600); err != nil {
-						return fmt.Errorf("write seed credentials: %w", err)
-					}
-					log.Printf("seeded OAuth client; credentials saved to %s (protect and remove after setup)", path)
-				}
-			}
+		// Optional: an "MCP Models" page under Settings → Extensions for
+		// managing chat providers (managed provider mode only).
+		if err := srv.RegisterModelSettings(se); err != nil {
+			return err
 		}
 		return se.Next()
 	})
