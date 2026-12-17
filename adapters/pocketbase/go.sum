@@ -11,8 +11,8 @@ github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2 h1:DklsrG3d
 github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2/go.mod h1:WaHUgvxTVq04UNunO+XhnAqY/wQc+bxr74GqbsZ/Jqw=
 github.com/compdani/PocketBase v0.1.0 h1:pYKWRRuk/0vaRBavIMufz9Ks0ydQIhcRleWbELZ6ymI=
 github.com/compdani/PocketBase v0.1.0/go.mod h1:TZ5fWPkPDvAZd96ktBssg6K01HirjFPhUaMyqr2nitY=
-github.com/compdani/pocketbase-mcp v0.3.3 h1:fhhj5BcVnVNWWLgTqqNT8LWZi8bngcva0UEaltk/76U=
-github.com/compdani/pocketbase-mcp v0.3.3/go.mod h1:9g2yX6eHx6fQIrZ+qiFZW4ycyZWh+/qn2CrUBTRZTGM=
+github.com/compdani/pocketbase-mcp v0.3.4 h1:ET+fSm1aV2R0+2qy0zPLjRlggeoCxQL5dUYYqyYyUBc=
+github.com/compdani/pocketbase-mcp v0.3.4/go.mod h1:9g2yX6eHx6fQIrZ+qiFZW4ycyZWh+/qn2CrUBTRZTGM=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
