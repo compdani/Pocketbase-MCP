@@ -7,10 +7,10 @@ runs in browsers and in Node 22 using only standard web APIs.
 ## Install
 
 ```sh
-npm install https://codeload.github.com/compdani/pocketbase-mcp-chat-client/tar.gz/refs/tags/v0.3.0
+npm install https://codeload.github.com/compdani/pocketbase-mcp-chat-client/tar.gz/refs/tags/v0.3.1
 ```
 
-Chat client v0.3.0 works with PocketBase MCP backend v0.1.8 and later. Tool
+Chat client v0.3.1 works with PocketBase MCP backend v0.1.8 and later. Tool
 hints and `listTools` need backend v0.3.0 with `ToolHints` on; against an
 older server they are simply not sent. On-demand OpenUI discovery requires
 backend v0.3.3 or later. Standalone prompts still work on earlier servers.
@@ -646,6 +646,43 @@ response with `root = Stack(...)` and put each statement on its own line.
 A single openui or openui-lang fenced block also works. Other messages keep
 their standard renderers. Clients without the extension see the source.
 Unsubmitted form values are local to the mounted row.
+
+### Link to records in the same tab
+
+Automatic source citation guidance requires backend v0.3.4 or later.
+Use `withSourceLinks` when a tool returns a path such as
+`source.href = "/admin/campaigns/abc"`. Share the resulting library between
+the spec exporter and the renderer. The navigator belongs to this library
+instance, so panels can use different routers.
+
+```js
+import { createOpenUI, withSourceLinks } from '@pocketbase-mcp/chat-client/openui';
+
+const library = withSourceLinks({
+  basePath: '/admin',
+  navigate: path => router.push(path), // optional SPA router
+});
+const openUI = createOpenUI({ css, library });
+// In your build script, export JSON.stringify(library.toSpec()).
+```
+
+The model can now emit `root = Stack([SourceLink("View campaign", "/admin/campaigns/abc")])`.
+Without a navigator the anchor opens in the same tab. Modified clicks retain
+normal browser behavior. Pass `library: existingLibrary` to keep your extensions.
+Replace an existing component named SourceLink before adding this one.
+
+`sourceLinkPath(href, basePath)` returns the normalized path, query and fragment
+or an empty string. Only root-relative paths under the configured prefix
+(default `/admin`) qualify, including after resolving dot segments. Invalid
+links and streaming links render as text. Choose a trusted route subtree.
+The prefix check cannot verify that a record came from a tool or prevent a
+host route from redirecting elsewhere. Enforce permissions in your app.
+Ordinary Markdown links and URL actions keep their existing behavior.
+
+Use `/` or a prefix such as `/admin/team` with no trailing slash. Each
+segment accepts ASCII letters, digits, underscores, hyphens and tildes.
+The navigator receives the full path. Strip the prefix once if your router
+already supplies it. Hash routers must validate the fragment separately.
 
 ### Extend the library
 

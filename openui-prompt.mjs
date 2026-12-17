@@ -26,7 +26,10 @@ export function openUIPrompt(library, options, { mode = 'compact' } = {}) {
   const spec = library.toSpec();
   if (spec.root !== 'Stack') return library.prompt();
   const prompt = mode === 'full' ? library.prompt(options) : compactPrompt(spec);
-  return prompt + `
+  const sources = spec.components.SourceLink
+    ? '\nCite sources with SourceLink(label, href) in a Stack. Copy source.href exactly from a tool result. Never invent paths or use Markdown links for sources.'
+    : '';
+  return prompt + sources + `
 Start every answer with root = Stack(...). Use TextContent for prose.
 For dashboards, combine wrapping rows of metric cards with charts and a detail table.
 Use only verified data from conversation or tool results. Never invent record values.
