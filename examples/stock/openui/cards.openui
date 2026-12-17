@@ -1,0 +1,4 @@
+root = Stack([CardHeader("Paris stays", "Illustrative hotels and rates"), stays])
+stays = Stack([first, second], "row", "m", "stretch", "start", true)
+first = Card([CardHeader("Le Horizon", "Montmartre · €180 per night"), TagBlock(["Rooftop", "Free Wi-Fi"]), TextContent("A quiet studio overlooking the city."), Buttons([Button("Plan a stay", @ToAssistant("openui form"))])])
+second = Card([CardHeader("Hôtel Atelier", "Louvre · €210 per night"), TagBlock(["Balcony", "Family rooms"]), TextContent("Bright rooms within walking distance of the museum."), Buttons([Button("Plan a stay", @ToAssistant("openui form"))])])

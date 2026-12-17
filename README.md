@@ -17,6 +17,10 @@ used from a chat panel inside your own app.
   The MCP protocol, OAuth flow, JSON Schema checks and model-provider clients
   are all written in-house.
 
+The [native SwiftUI client](frontend/swift/README.md#native-openui) and browser client support [OpenUI](frontend/client/README.md#optional-openui-responses)
+for streaming forms, charts, cards, dashboards and custom components.
+[Try the offline Vue demo](examples/chat/vue/README.md#try-openui).
+
 ## What's here
 
 | Path | What it is |

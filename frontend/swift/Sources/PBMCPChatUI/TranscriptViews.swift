@@ -2,9 +2,24 @@ import Foundation
 import PBMCPChat
 import SwiftUI
 
+public typealias ChatAssistantRenderer = @MainActor @Sendable (ChatAgentTextEntry, ChatPageViewModel) -> AnyView?
+
+private enum AssistantRendererKey: EnvironmentKey {
+    static let defaultValue: ChatAssistantRenderer? = nil
+}
+
+extension EnvironmentValues {
+    /// Return nil to keep the standard Markdown renderer for this assistant entry.
+    public var chatAssistantRenderer: ChatAssistantRenderer? {
+        get { self[AssistantRendererKey.self] }
+        set { self[AssistantRendererKey.self] = newValue }
+    }
+}
+
 /// Renders one entry from `entriesFromState`: text bubble, collapsible tool calls,
 /// proposal card, notice line, or context-summary divider.
 struct TranscriptEntryRow: View {
+    @Environment(\.chatAssistantRenderer) private var assistantRenderer
     let entry: ChatAgentEntry
     let viewModel: ChatPageViewModel
     let onLinkTap: ((URL) -> Void)?
@@ -21,7 +36,8 @@ struct TranscriptEntryRow: View {
                     }
                 },
                 onLinkTap: onLinkTap,
-                markdownRenderer: markdownRenderer
+                markdownRenderer: markdownRenderer,
+                assistantView: textEntry.role == "assistant" ? assistantRenderer?(textEntry, viewModel) : nil
             )
 
         case .tools(let toolsEntry):
@@ -47,6 +63,8 @@ struct TextEntryView: View {
     let onLinkTap: ((URL) -> Void)?
     let markdownRenderer: ((String) -> AnyView)?
 
+    var assistantView: AnyView? = nil
+
     private var isUser: Bool { entry.role == "user" }
 
     var body: some View {
@@ -70,6 +88,8 @@ struct TextEntryView: View {
                                     .fill(Color.accentColor.opacity(0.14))
                             )
                             .accessibilityLabel("You: \(entry.content)")
+                    } else if let assistantView {
+                        assistantView.frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         Group {
                             if let markdownRenderer {

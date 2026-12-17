@@ -1,0 +1,5 @@
+root = Stack([title, comparison, split, trend])
+title = TextContent("Campaign performance · sample data", "large-heavy")
+comparison = Card([CardHeader("Spend and sales", "Thousands of dollars"), BarChart(["Jan", "Feb", "Mar"], [Series("Spend", [40, 55, 65]), Series("Sales", [80, 125, 145])])])
+split = Card([CardHeader("Spend by channel"), PieChart(["Social", "Search", "Display"], [80, 48, 32], "donut")])
+trend = Card([CardHeader("Cumulative sales", "Thousands of dollars"), AreaChart(["Jan", "Feb", "Mar"], [Series("Sales", [80, 205, 350])])])

@@ -1,0 +1,5 @@
+root = Stack([heading, metrics, cash, invoices])
+heading = TextContent("Q4 budget · sample data", "large-heavy")
+metrics = Stack([KPI("Revenue", "$1.25M", "+8% vs Q3"), KPI("Expenses", "$815K", "4% under budget"), KPI("Net income", "$435K", "34.8% margin")], "row", "m", "stretch", "start", true)
+cash = Card([CardHeader("Monthly cash flow", "Thousands of dollars"), BarChart(["Oct", "Nov", "Dec"], [Series("Revenue", [380, 410, 460]), Series("Expenses", [260, 285, 270])])])
+invoices = Card([CardHeader("Recent invoices"), Table([Col("Vendor", ["Atlas", "Pine", "Tide"]), Col("Amount", ["$8,400", "$6,200", "$3,100"]), Col("Status", ["Paid", "Scheduled", "Overdue"])])])

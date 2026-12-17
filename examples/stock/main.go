@@ -524,6 +524,14 @@ func demoChunks(req provider.Request) []provider.Chunk {
 		return demoTextChunks(demoSummary(last.Text))
 	}
 	lower := strings.ToLower(last.Text)
+	if last.Role == provider.RoleUser && len(last.Attachments) == 0 {
+		if chunks := demoUIChunks(strings.TrimSpace(lower)); chunks != nil {
+			return chunks
+		}
+		if strings.HasPrefix(lower, "plan my trip\n{") {
+			return demoTextChunks("Trip preferences received. This offline demo does not make bookings.")
+		}
+	}
 	switch {
 	case last.Role == provider.RoleTool:
 		return demoTextChunks(demoToolSummary(last))

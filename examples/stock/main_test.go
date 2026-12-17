@@ -233,3 +233,15 @@ func TestDemoProviderSummarizes(t *testing.T) {
 		t.Fatalf("summary = %q", got)
 	}
 }
+
+func TestDemoOpenUI(t *testing.T) {
+	for _, name := range []string{"dashboard", "charts", "cards", "form"} {
+		source, err := demoUI.ReadFile("openui/" + name + ".openui")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := replyText(demoChunks(demoRequest("openui " + name))); got != strings.TrimSpace(string(source)) {
+			t.Errorf("%s lost statement boundaries: %q", name, got)
+		}
+	}
+}

@@ -29,6 +29,8 @@ let controller = null;
 let binding = null;
 
 onMounted(async () => {
+  const openUI = import.meta.env.VITE_OPENUI === 'true' ? (await import('./openui.js')).openUI : undefined;
+  if (!page.value) return;
   const element = page.value;
   // The page owns the title UI; bindAgentPanel syncs the heading attribute.
   element.renamable = true;
@@ -47,7 +49,7 @@ onMounted(async () => {
   // (agent-panel's has-more) while the server has another page. The
   // controller re-reads the list after each turn, on focus, and when another
   // tab or element for this account changes it.
-  binding = bindAgentPanel(element, controller, { client });
+  binding = bindAgentPanel(element, controller, { client, openUI });
 
   // Login: setAccount derives the account key, aborts anything the previous
   // account owned, clears state and loads /status plus the first page of

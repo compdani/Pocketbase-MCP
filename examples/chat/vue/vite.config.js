@@ -34,6 +34,7 @@ export default defineConfig({
     }),
   ],
   resolve: {
+    dedupe: ['react', 'react-dom', '@openuidev/react-lang', '@openuidev/react-ui', 'zod'],
     alias: [
       // Most specific first: both aliases are plain paths, not node_modules.
       { find: /^@chat-client\/agent-panel$/, replacement: path.join(clientDir, 'agent-panel.mjs') },

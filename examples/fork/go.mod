@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/compdani/pb-postgress v0.41.8
-	github.com/compdani/pocketbase-mcp v0.3.1
+	github.com/compdani/pocketbase-mcp v0.3.2
 	github.com/compdani/pocketbase-mcp/adapters/pbpostgress v0.0.0
 )
 

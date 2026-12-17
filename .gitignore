@@ -20,3 +20,4 @@ pb_data/
 /frontend/swift/.build/
 /frontend/swift/.swiftpm/
 
+/frontend/client/node_modules/

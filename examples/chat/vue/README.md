@@ -93,3 +93,28 @@ The same `ChatPage.vue` works in Nuxt with three changes:
 
 This repository doesn't test Nuxt. Check that events stream in your Nuxt
 version before relying on its proxy.
+
+## Try OpenUI
+
+Start the [offline stock server](../README.md#1-start-the-server) and run
+the following from this directory.
+
+```sh
+npm ci
+VITE_OPENUI=true npm run dev
+```
+
+Send `openui dashboard`, `openui charts`, `openui cards` or `openui form`
+as a message. The examples use sample data. The hotel cards open the
+trip form through a follow-up message. Review the form values before
+sending. The demo acknowledges receipt without making a booking.
+
+For a real model, run `export MCP_CHAT_SYSTEM="$(node prompt.mjs)"` here
+before starting the stock or fork server from the same shell. Include your
+own application instructions if you already set MCP_CHAT_SYSTEM. The prompt
+and browser both use [the extended library](src/library.js), including its
+custom KPI component. Set VITE_OPENUI=true at build time for production.
+See [the client guide](../../../frontend/client/README.md#optional-openui-responses)
+for actions, component registration and rendering in other browser hosts.
+
+Run `node --test openui.test.mjs` to validate all four programs against the library.

@@ -74,6 +74,12 @@ migrations.
   Still to do: try a real ChatGPT and Claude Code connection against the
   fork's OAuth2 server, and the settings page in a real browser.
 
+- **OpenUI** (browser and Swift clients v0.2.0). Both clients render
+  streaming forms, charts, cards and dashboards with extensible component
+  libraries. Backend v0.3.2 adds four offline demo replies. See the
+  [browser](../frontend/client/README.md#optional-openui-responses) and
+  [SwiftUI](../frontend/swift/README.md#native-openui) guides.
+
 - **pb-postgress v0.41.8** (released in v0.3.1): `adapters/pbpostgress` and the fork
   example import the fork by its own module path, without a `replace`. Both
   adapters advertise the same OAuth issuer as their fork when no sign-in app

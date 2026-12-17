@@ -1,0 +1,8 @@
+root = Stack([Card([CardHeader("Plan your vacation", "Choose a destination and travel preferences."), trip])])
+trip = Form("trip", actions, [city, dates, guests, interests, budget])
+city = FormControl("Destination", Input("city", "Where to?", "text", {required: true}))
+dates = FormControl("Travel dates", DatePicker("dates", "range"))
+guests = FormControl("Travelers", Input("guests", "2", "number", {min: 1}))
+interests = FormControl("Interests", Chips("interests", "multiple", [ChipItem("food", "Food"), ChipItem("art", "Art"), ChipItem("hiking", "Hiking")]))
+budget = FormControl("Budget per person in euros", Slider("budget", "continuous", 0, 5000, 100, [1500]))
+actions = Buttons([Button("Plan my trip", @ToAssistant("Plan my trip"))])

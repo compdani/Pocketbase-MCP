@@ -162,6 +162,11 @@ export interface AgentPanelLike extends EventTarget {
 export type AgentError = ChatTurnFailure | Error | { code?: string; message?: string } | null | undefined;
 
 export interface AgentPanelBindingOptions {
+  /** Optional renderer returned by createOpenUI from the openui subpath. */
+  openUI?: (panel: AgentPanelLike, send: (text: string) => void) => {
+    entries(entries: AgentEntry[], state: ChatControllerState): AgentEntry[];
+    dispose(): void;
+  };
   /**
    * Create a conversation when a message is submitted with none open.
    * Defaults to true.
