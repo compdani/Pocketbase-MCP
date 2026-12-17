@@ -45,3 +45,20 @@ let package = Package(
         ),
     ]
 )
+
+// OpenUI's component macros require Swift 6.4. Earlier toolchains can
+// continue to resolve and build both original products.
+#if compiler(>=6.4)
+package.dependencies.append(.package(url: "https://github.com/thesysdev/openui", exact: "1.3.0"))
+package.products.append(.library(name: "PBMCPChatOpenUI", targets: ["PBMCPChatOpenUI"]))
+package.targets.append(.target(name: "PBMCPChatOpenUI", dependencies: [
+    "PBMCPChatUI",
+    .product(name: "OpenUI", package: "openui"),
+    .product(name: "OpenUIIntelligentUI", package: "openui"),
+]))
+package.targets.append(.executableTarget(name: "ChatOpenUISpec", dependencies: ["PBMCPChatOpenUI"]))
+package.targets.append(.testTarget(name: "PBMCPChatOpenUITests", dependencies: [
+    "PBMCPChatOpenUI",
+    .product(name: "OpenUILang", package: "openui"),
+]))
+#endif

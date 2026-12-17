@@ -16,6 +16,8 @@ Native Swift 6 client and SwiftUI chat interface for the PocketBase MCP chat HTT
   - `ComposerView` — multi-line composer with `⌘↩` send, file picker, drag-and-drop & paste attachments, mention trigger, grouped model menu & reasoning effort picker, context ring + Compact popover, cancel while streaming, and `disabled` state.
   - `SafeMarkdownView` / `SafeMarkdownSanitizer` — renders GFM tables, code blocks, and line breaks via `MarkdownUI`; raw HTML in model output is shown as literal text and links only open for `http`, `https`, `mailto`, and `#`.
 
+- **PBMCPChatOpenUI** — [native OpenUI responses](#native-openui) with a customizable component library.
+
 ## Usage
 
 ```swift
@@ -101,3 +103,97 @@ swift test --package-path frontend/swift
 ```
 
 Conformance fixtures are shared with the JS client (`frontend/client/test/fixtures/` and `frontend/swift/Tests/PBMCPChatTests/Fixtures/`).
+
+## Native OpenUI
+
+Add the **PBMCPChatOpenUI** product alongside PBMCPChatUI. It uses Swift Charts
+and the [OpenUI Swift SDK](https://www.openui.com/docs/api-reference/swift-lang).
+The SDK requires Swift 6.4 (Xcode 27+) and Xcode may ask you to trust
+OpenUIMacros. Earlier compilers still get the original products.
+
+```swift
+import PBMCPChat
+import PBMCPChatUI
+import PBMCPChatOpenUI
+import SwiftUI
+
+struct Assistant: View {
+    let controller: ChatController
+
+    var body: some View {
+        ChatPage(controller: controller) { EmptyView() }
+            .chatOpenUI()
+    }
+}
+```
+
+Use the same modifier on ChatPanel. Only assistant messages beginning with
+`root = Stack(...)` or another component are recognized. A single openui or
+openui-lang fence also works. Ordinary replies retain the Markdown renderer.
+SSE responses render progressively. History reloads from the original text.
+Local form edits are lost when a row unmounts.
+
+The default library shares 83 names and positional argument lists with the
+Vue example, including KPI. Compose dashboards with Stack, Card, Table and
+charts. Forms use native pickers, text inputs, toggles, sliders, selection
+controls and SDK validation. Card grids, carousels, tabs, lists, galleries
+and modals use platform layouts. Some visual options are approximate,
+including icon mapping, sizing and chart styling. Image views load HTTPS
+URLs. Use trusted image sources. Password entry is disabled.
+
+Try `openui dashboard`, `openui charts`, `openui cards` and `openui form`
+against the stock offline provider. For real providers use the browser
+example's shared prompt or generate one from the Swift spec. From the
+monorepo root with the Vue example dependencies installed:
+
+```sh
+swift run --package-path frontend/swift ChatOpenUISpec > /tmp/chat-openui.json
+export MCP_CHAT_SYSTEM="$(node examples/chat/vue/prompt.mjs /tmp/chat-openui.json)"
+OPENUI_SWIFT_SPEC=/tmp/chat-openui.json node --test examples/chat/vue/openui.test.mjs
+```
+
+The stock and fork examples read MCP_CHAT_SYSTEM at startup. In your own
+server, append these instructions to ChatConfig.System or TurnSetup.System
+for compatible clients. For the SDK's alternative Col-rooted catalog use
+`.chatOpenUI(library: ChatOpenUI.intelligent)` and generate the prompt
+from that library's spec.
+
+### Register your own views
+
+```swift
+import PBMCPChatOpenUI
+import SwiftUI
+
+/// Display a fulfillment status inside a Stack.
+@OpenUIComponent
+struct StatusBadge: View {
+    var status: String
+    var body: some View {
+        Text(status).font(.caption.bold()).padding(6)
+            .background(.tint.opacity(0.12), in: Capsule())
+    }
+}
+
+let appLibrary = ChatOpenUI.library.extend(components: [StatusBadge.self])
+```
+
+Apply `.chatOpenUI(library: appLibrary)`. In a build tool that imports
+your components, write `appLibrary.specJSON` to a file and pass it to the
+same prompt generator. Regenerate when props change. For example,
+`root = Stack([StatusBadge("Ready")])` renders the badge. Use the throwing
+`validatedExtend` API for dynamically assembled libraries. Register matching
+components in browser clients sharing the transcript.
+
+### Handle actions
+
+By default @ToAssistant opens a review sheet. Sending includes the message,
+action context and only the named form's fields. Values enter normal chat
+history. The submission preserves composer text and pending attachments.
+It cannot approve a proposal. The adapter installs no tool provider and
+ignores URL and custom action events by default.
+
+An optional `.chatOpenUI(library: appLibrary) { event, send in ... }`
+handler replaces the review flow. Validate the event, review the message
+with the user, then call `send(text)`. The callback targets the originating
+conversation and account. Custom actions and functions can also be
+registered through the SDK library extension API.

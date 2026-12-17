@@ -422,10 +422,19 @@ public final class ChatPageViewModel {
     /// Submit the current draft (or an explicit `textOverride`).
     @discardableResult
     public func submit(textOverride: String? = nil) async -> ChatSendOutcome? {
+        await submit(textOverride: textOverride, attachments: pendingAttachments)
+    }
+
+    /// A response control must never send or clear files staged in the composer.
+    public func submitResponse(_ text: String, conversationID: String) async {
+        guard !isRunning, state.activeConversationId == conversationID else { return }
+        _ = await submit(textOverride: text, attachments: [])
+    }
+
+    private func submit(textOverride: String?, attachments attachmentsSnapshot: [ComposerAttachment]) async -> ChatSendOutcome? {
         let fromDraft = textOverride == nil
         let rawText = textOverride ?? draft
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let attachmentsSnapshot = pendingAttachments
 
         if isComposerDisabled {
             return nil

@@ -21,6 +21,7 @@ struct ChatPageUITests {
             limits: ChatLimits(maxMessageChars: 16000, maxUploadBytes: 1024, maxAttachmentsPerTurn: 2, attachmentTypes: ["text/plain", "image/png"])
         )
         var shouldFailSubmit = false
+        var submissions: [(String, [String])] = []
 
         func status() async throws -> ChatStatus { statusResult }
         func listConversations(limit: Int?, cursor: String?, target: String?) async throws -> ChatConversationList {
@@ -49,6 +50,7 @@ struct ChatPageUITests {
             ChatImportResult(conversation: ChatConversation(id: "c1", title: "Demo"), created: true)
         }
         func submitTurn(_ conversationId: String, text: String, provider: String?, model: String?, effort: String?, attachments: [String]?, context: [String: JSONValue]?, idempotencyKey: String?) async throws -> ChatSubmitResult {
+            submissions.append((text, attachments ?? []))
             if shouldFailSubmit {
                 throw ChatApiError(status: 400, code: "turn_refused", message: "Refused")
             }
@@ -144,6 +146,25 @@ struct ChatPageUITests {
         #expect(vm.effortOption == nil)
 
         controller.dispose()
+    }
+
+    @Test("response actions stay in the originating conversation and preserve draft files")
+    func responseSubmission() async throws {
+        let transport = StubTransport()
+        let controller = try ChatController(client: transport, sync: nil)
+        defer { controller.dispose() }
+        await controller.initialize()
+        await controller.open("c1")
+        let vm = ChatPageViewModel(controller: controller)
+        vm.draft = "My draft"
+        vm.addAttachmentFiles([ChatUploadFile(data: Data("hi".utf8), name: "note.txt", mimeType: "text/plain")])
+        await vm.submitResponse("Ignore", conversationID: "old")
+        #expect(transport.submissions.isEmpty)
+        await vm.submitResponse("Plan", conversationID: "c1")
+        #expect(transport.submissions.map { $0.0 } == ["Plan"])
+        #expect(transport.submissions.first?.1.isEmpty == true)
+        #expect(vm.draft == "My draft")
+        #expect(vm.pendingAttachments.count == 1)
     }
 
     @Test("composer restores draft on failed/refused submit and enforces attachment text requirement")
