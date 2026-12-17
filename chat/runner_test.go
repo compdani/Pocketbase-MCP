@@ -1391,3 +1391,13 @@ func TestRunnerFailedSubmitReleasesActiveTurn(t *testing.T) {
 		t.Fatalf("next submission refused: %v", err)
 	}
 }
+
+func TestNormalizeHistoryRepairsEarlyResult(t *testing.T) {
+	result := provider.Message{Role: provider.RoleTool, ToolCallID: "x", ToolResult: json.RawMessage("1")}
+	call := provider.Message{Role: provider.RoleAssistant, ToolCalls: []provider.ToolCall{{ID: "x"}}}
+	user := provider.Message{Role: provider.RoleUser, Text: "hello"}
+	out := normalizeHistory([]provider.Message{user, result, call, call, user, call})
+	if len(out) != 4 || out[1].Role != provider.RoleAssistant || out[2].ToolCallID != "x" || out[3].Role != provider.RoleUser {
+		t.Fatalf("unpaired history: %+v", out)
+	}
+}

@@ -595,12 +595,11 @@ The settings API follows these rules:
   drops out of `/status` and its view shows `lastError`. The other providers
   keep working. The next update must re-enter the secret that failed. Sending
   only the other one is rejected, so the unreadable one is never saved as empty.
-- **Changing a base URL keeps the key.** The stored key and headers are sent
-  to whatever `baseURL` the entry names, including in `POST
-  /providers/actions/test` with a saved id. When you point an entry at a
-  different host, re-enter its key rather than reusing it.
-- **Changing a Codex `oauthBaseURL`** rebuilds that provider's sign-in state
-  and drops any pending sign-in. The stored credentials stay.
+- **Endpoint changes require fresh secrets.** For a saved provider, both
+  updates and connection tests must explicitly replace or clear each stored
+  key and header map when changing the base URL or OAuth base URL. Create a
+  new Codex provider for a different endpoint because its credentials are
+  managed separately.
 - **Deleting** removes the config, any Codex credentials, and the default
   choice if it pointed there. A refresh still running for that provider can't
   write its credentials back.
@@ -1014,6 +1013,13 @@ For a mixed deployment, leave RunnerConfig.OpenUI nil and set
 `TurnSetup.OpenUI = ui` in the existing Setup hook only on compatible pages.
 `chat.ParseOpenUI` accepts embedded JSON bytes. Never take a spec or file
 path from client context. Component signatures become model instructions.
+
+With Go v0.3.4 or later, for tools returning `source.href`, enable the optional [browser](../frontend/client/README.md#link-to-records-in-the-same-tab)
+or [SwiftUI](../frontend/swift/README.md#link-to-records-in-the-app) source link
+library and regenerate the spec. When it contains `SourceLink`, the runner
+preloads its signature and asks the model to copy the exact tool path.
+For example, `root = Stack([SourceLink("View campaign", "/admin/campaigns/abc")])`
+lets users navigate without sending another chat message.
 
 A typical prose turn includes the root and TextContent signatures plus
 one read-only lookup tool, `find_ui`. With the Vue example that's about

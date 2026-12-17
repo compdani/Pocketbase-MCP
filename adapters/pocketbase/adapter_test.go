@@ -522,3 +522,67 @@ func TestWriteTools(t *testing.T) {
 		t.Fatal("record still exists after delete")
 	}
 }
+
+func TestReadEnrichmentAndPrivatePresentation(t *testing.T) {
+	env := newTestEnv(t)
+	a := env.srv.Adapter
+	private, err := env.app.FindAuthRecordByEmail("users", "user@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	private.SetEmailVisibility(false)
+	cfg := &pbmcp.CollectionConfig{Name: "users", TitleFields: []string{"email"}, URLField: "email", SummaryFields: []string{"email"}, FieldMap: map[string]pbmcp.FieldInfo{"email": {}}}
+	if a.recordTitle(private, cfg) != "users:"+private.Id || len(summaryFields(private, cfg)) != 0 || strings.Contains(recordURL("", private, cfg), "@") {
+		t.Fatal("private email in presentation")
+	}
+	env.app.OnRecordEnrich("contact").BindFunc(func(e *core.RecordEnrichEvent) error {
+		if e.RequestInfo.Auth == nil {
+			t.Error("missing caller")
+		}
+		e.Record.Hide("first_name", "email")
+		return e.Next()
+	})
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"search_contact", map[string]any{}},
+		{"fetch_contact", map[string]any{"id": env.contactID}},
+		{"fetch_inquiries", map[string]any{"id": env.inquiryID}},
+	} {
+		sc, failed, msg := env.call(env.adminToken, tc.tool, tc.args)
+		if failed {
+			t.Fatal(msg)
+		}
+		body, _ := json.Marshal(sc)
+		if strings.Contains(strings.ToLower(string(body)), "alice") || !strings.Contains(string(body), "Walker") {
+			t.Fatalf("%s: incorrect projection: %s", tc.tool, body)
+		}
+	}
+}
+
+func TestDateEqualityValues(t *testing.T) {
+	for _, kind := range []string{core.FieldTypeDate, core.FieldTypeAutodate} {
+		spec := pbmcp.ResolvedFilter{Info: pbmcp.FieldInfo{Type: kind}}
+		const want = "2026-03-09 00:00:00.000Z"
+		for _, op := range []string{"eq", "neq"} {
+			spec.Operator = op
+			got, err := convertFilterValue(spec, "2026-03-09T01:00:00+01:00")
+			if err != nil || got != want {
+				t.Fatalf("%s = %v %v", op, got, err)
+			}
+		}
+		spec.Operator = "in"
+		got, err := convertInValues(spec, []any{"2026-03-09", "2026-03-09T00:00:00Z"})
+		if err != nil || len(got) != 2 || got[0] != want || got[1] != want {
+			t.Fatalf("in = %v %v", got, err)
+		}
+	}
+}
+
+func TestPublicStringPreservesPocketBaseFormatting(t *testing.T) {
+	fields := map[string]any{"number": float64(1234567), "empty": []string{}}
+	if publicString(fields, "number") != "1234567" || publicString(fields, "empty") != "" || publicString(fields, "hidden") != "" {
+		t.Fatal("presentation differs from Record.GetString")
+	}
+}

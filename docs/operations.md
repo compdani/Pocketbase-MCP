@@ -158,7 +158,12 @@ go test -race ./...                               # root module
 swift test --package-path frontend/swift          # Swift client & SwiftUI chat UI
 ```
 
-The fork adapter's tests need a throwaway PostgreSQL:
+Run `sh scripts/test-go.sh -race` to test all Go modules. With PostgreSQL tools
+on PATH it creates a private socket-only cluster and removes it on exit.
+Alternatively set `PB_TEST_DB_DSN` to a disposable test database. This script
+ignores the application's `PB_DB_DSN`.
+
+To run just the fork adapter tests with a throwaway PostgreSQL instance:
 
 ```sh
 initdb -D /tmp/pgtest -U postgres -A trust
@@ -189,16 +194,17 @@ The root module and the submodules (`auth/stockoauth`, `adapters/pocketbase`,
    `replace` for this repo goes in a submodule's `go.mod`: Go ignores a
    dependency's replaces, so another module would fail to build.
 2. Run the tests above, then commit.
-3. `sh scripts/release-tags.sh v0.3.3` checks the requires and creates the tags
-   `v0.3.3`, `auth/stockoauth/v0.3.3`, `adapters/pocketbase/v0.3.3` and
-   `adapters/pbpostgress/v0.3.3` on that commit. It prints the push command.
+3. `sh scripts/release-tags.sh v0.3.4` checks the requires, runs
+   `scripts/test-go.sh` and creates the tags
+   `v0.3.4`, `auth/stockoauth/v0.3.4`, `adapters/pocketbase/v0.3.4` and
+   `adapters/pbpostgress/v0.3.4` on that commit. It prints the push command.
    Stop if the script fails; no release tags have been created. Chain the
    script and pushes with `&&` so a failed check also stops the pushes:
 
    ```sh
-   sh scripts/release-tags.sh v0.3.3 &&
+   sh scripts/release-tags.sh v0.3.4 &&
      git push origin master &&
-     git push origin v0.3.3 auth/stockoauth/v0.3.3 adapters/pocketbase/v0.3.3 adapters/pbpostgress/v0.3.3
+     git push origin v0.3.4 auth/stockoauth/v0.3.4 adapters/pocketbase/v0.3.4 adapters/pbpostgress/v0.3.4
    ```
 4. After pushing, `GOWORK=off go mod tidy` in each submodule records the
    root's checksum in its `go.sum` (a follow-up commit).
@@ -210,18 +216,19 @@ of a git repository:
 
 1. Set `frontend/client/package.json`'s `version` to the release version and
    commit.
-2. `scripts/release-chat-client.sh v0.3.0` checks the version and the tests,
+2. `scripts/release-chat-client.sh v0.3.1` checks the version and runs
+   both the unit tests and `npm run test:openui` (install the [test dependencies](../frontend/client/README.md) first),
    splits the client's history out (`git subtree split`), tags the split
-   commit `chat-client/v0.3.0` and prints the push command for
+   commit `chat-client/v0.3.1` and prints the push command for
    `github.com/compdani/pocketbase-mcp-chat-client` (`MIRROR` overrides it).
    It pushes nothing.
 3. Hosts install the tagged package:
 
    ```sh
-   npm install https://codeload.github.com/compdani/pocketbase-mcp-chat-client/tar.gz/refs/tags/v0.3.0
+   npm install https://codeload.github.com/compdani/pocketbase-mcp-chat-client/tar.gz/refs/tags/v0.3.1
    ```
 
-Chat client v0.3.0 works with backend v0.1.8 and later; its tool hints and
+Chat client v0.3.1 works with backend v0.1.8 and later; its tool hints and
 `listTools` need backend v0.3.0 with `ToolHints` on, and are skipped on a
 server that doesn't report `features.toolHints`.
 
@@ -231,9 +238,9 @@ and released the same way through its mirror repository
 `Package.swift` at the repository root:
 
 1. Set `frontend/swift/VERSION` to the release version and commit.
-2. `scripts/release-chat-swift.sh v0.2.1` checks the version and runs
+2. `scripts/release-chat-swift.sh v0.2.2` checks the version and runs
    `swift test --package-path frontend/swift`, splits `frontend/swift` with
-   `git subtree split`, tags the split commit `chat-swift/v0.2.1`, and prints
+   `git subtree split`, tags the split commit `chat-swift/v0.2.2`, and prints
    the push command (`MIRROR` overrides it). It pushes nothing.
 
 **Message size on the fork.** A chat message (and any other stored JSON

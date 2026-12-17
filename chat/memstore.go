@@ -325,6 +325,9 @@ func (s *MemStore) AppendMessage(_ context.Context, owner OwnerKey, m Message) (
 	if m.CreatedAt.IsZero() {
 		m.CreatedAt = now()
 	}
+	if n := len(rec.messages); n > 0 && !m.CreatedAt.After(rec.messages[n-1].CreatedAt) {
+		m.CreatedAt = rec.messages[n-1].CreatedAt.Add(time.Nanosecond)
+	}
 	stored := cloneMessage(m)
 	rec.messages = append(rec.messages, stored)
 	return cloneMessage(stored), nil

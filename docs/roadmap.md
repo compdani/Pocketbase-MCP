@@ -74,6 +74,9 @@ migrations.
   Still to do: try a real ChatGPT and Claude Code connection against the
   fork's OAuth2 server, and the settings page in a real browser.
 
+- **In-app source citations** (Go v0.3.4, browser v0.3.1, Swift v0.2.2).
+  Opt into SourceLink to navigate to tool sources inside the host app.
+  See [OpenUI component discovery](chat.md#14-openui-component-discovery).
 - **OpenUI component discovery** (backend v0.3.3). The runner preloads
   common layouts and offers `find_ui` for additional component signatures.
   Browser v0.3.0 also provides a smaller standalone prompt. See the

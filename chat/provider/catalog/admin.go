@@ -133,6 +133,9 @@ func (a *Admin) SaveProvider(ctx context.Context, id string, in chat.ProviderInp
 		}
 		p = existing
 	}
+	if msg := checkDestination(p, in); msg != "" {
+		return chat.ProviderView{}, a.bad(msg)
+	}
 	p = applyInput(p, in)
 	if err := requireSecretReentry(p, in); err != "" {
 		return chat.ProviderView{}, a.bad(err)
@@ -158,6 +161,28 @@ func (a *Admin) SaveProvider(ctx context.Context, id string, in chat.ProviderInp
 		return chat.ProviderView{}, a.internal(err)
 	}
 	return a.view(ctx, p), nil
+}
+
+// Check both save and unsaved connection tests before any network access.
+func checkDestination(p Provider, in chat.ProviderInput) string {
+	if p.Kind == "" {
+		return ""
+	}
+	old, next := p.Normalized(), applyInput(p, in).Normalized()
+	if old.Kind != next.Kind {
+		return "A provider kind cannot be changed after creation."
+	}
+	if old.BaseURL == next.BaseURL && old.OAuthBaseURL == next.OAuthBaseURL {
+		return ""
+	}
+	if old.Kind == KindCodex {
+		// OAuth credentials are managed separately and cannot be replaced in this request.
+		return "Create a new Codex provider to change its endpoint."
+	}
+	if (p.APIKey != "" && in.APIKey == nil) || (len(p.Headers) > 0 && in.Headers == nil) {
+		return "Re-enter or explicitly clear the saved API key and headers when changing the provider endpoint."
+	}
+	return ""
 }
 
 func applyInput(p Provider, in chat.ProviderInput) Provider {
@@ -237,6 +262,9 @@ func (a *Admin) TestProviderConfig(ctx context.Context, in chat.ProviderInput) (
 	}
 	if p.ID == "" {
 		p.ID = "test-provider"
+	}
+	if msg := checkDestination(p, in); msg != "" {
+		return chat.ProviderTest{}, a.bad(msg)
 	}
 	p = applyInput(p, in)
 	p.ID = id

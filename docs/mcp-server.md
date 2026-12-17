@@ -247,6 +247,11 @@ Rules:
 - **Fields** are separate allowlists for reading, creating and updating.
   Unknown input keys are refused. Password, token and hidden fields are never
   exposed automatically. File fields can't be written.
+- **Read visibility** applies to titles, URLs, summaries and expanded records.
+  MCP reads use PocketBase access rules and `OnRecordEnrich`. HTTP list and
+  view request hooks do not run. Put field redaction in the enrichment hook.
+  A schema change that invalidates a manifest entry disables that collection
+  until it validates again. Other valid collections stay available.
 - **Search** only filters and sorts on declared fields and operators. There
   is no free-form PocketBase filter.
 - **Relations** are read projections: the target's View rule still applies,

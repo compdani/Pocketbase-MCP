@@ -5,7 +5,8 @@ go 1.27.0
 require (
 	ganigeorgiev.com/pocketbase/dbx v1.14.0
 	github.com/compdani/pb-postgress v0.41.8
-	github.com/compdani/pocketbase-mcp v0.3.3
+	github.com/compdani/pocketbase-mcp v0.3.4
+	github.com/spf13/cast v1.10.0
 )
 
 require (
@@ -37,7 +38,6 @@ require (
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/pocketbase/ozzo-validation/v4 v4.3.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
-	github.com/spf13/cast v1.10.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/tinylib/msgp v1.6.4 // indirect

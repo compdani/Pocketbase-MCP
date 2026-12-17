@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -420,7 +421,22 @@ func (s *Server) callCustom(ctx context.Context, p Principal, baseURL, channel s
 		err   error
 	}
 	done := make(chan result, 1)
-	go func() { v, e := t.Handler(ctx, call, args); done <- result{v, e} }()
+	go func() {
+		// A recover in the HTTP or chat runner goroutine cannot catch a
+		// handler panic here. Never include the panic payload in the response.
+		defer func() {
+			if recover() != nil {
+				s.cfg.Logger.Error("custom tool panicked", "tool", t.Name, "requestId", requestIDStr, "stack", string(debug.Stack()))
+				var err error = ToolError("Tool execution failed.")
+				if t.writeEffect() {
+					err = OutcomeUnknown(outcomeUnknownFallback)
+				}
+				done <- result{err: err}
+			}
+		}()
+		v, e := t.Handler(ctx, call, args)
+		done <- result{v, e}
+	}()
 	var res result
 	select {
 	case <-ctx.Done():
@@ -462,9 +478,18 @@ func (s *Server) callCustom(ctx context.Context, p Principal, baseURL, channel s
 		s.cfg.Logger.Error("custom tool failed", "tool", t.Name, "requestId", requestIDStr, "error", res.err)
 		return nil, "Tool execution failed.", nil
 	}
+	// Once a write handler succeeds, response processing failures cannot
+	// establish that the effect did not occur. Never invite a blind retry.
+	outputFailure := func(message string) (any, string, *protocol.Error) {
+		if t.writeEffect() {
+			outcome = "unknown"
+			return toolOutcomeUnknown{}, outcomeUnknownFallback, nil
+		}
+		return nil, message, nil
+	}
 	if ctx.Err() != nil {
 		outcome = "timeout"
-		return nil, customToolTimeoutMessage, nil
+		return outputFailure(customToolTimeoutMessage)
 	}
 	value := res.value
 	tr, ok := value.(protocol.ToolResult)
@@ -477,12 +502,12 @@ func (s *Server) callCustom(ctx context.Context, p Principal, baseURL, channel s
 			e = sc.Validate(tr.StructuredContent)
 		}
 		if e != nil {
-			return nil, "Tool output failed validation.", nil
+			return outputFailure("Tool output failed validation.")
 		}
 	}
 	text, e := json.Marshal(tr.StructuredContent)
 	if e != nil {
-		return nil, "Tool execution failed.", nil
+		return outputFailure("Tool execution failed.")
 	}
 	tr.Content = append([]any{protocol.ToolContent{Type: "text", Text: string(text)}}, tr.Content...)
 	b, e := json.Marshal(tr)
@@ -491,7 +516,7 @@ func (s *Server) callCustom(ctx context.Context, p Principal, baseURL, channel s
 		limit = s.cfg.MaxResponseBytes
 	}
 	if e != nil || int64(len(b)) > limit {
-		return nil, "Tool response exceeds limit.", nil
+		return outputFailure("Tool response exceeds limit.")
 	}
 	outcome = "ok"
 	return tr, "", nil

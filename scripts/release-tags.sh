@@ -55,6 +55,8 @@ for tag in $tags; do
 		exit 1
 	fi
 done
+sh scripts/test-go.sh
+
 for tag in $tags; do
 	git tag -a "$tag" -m "$tag"
 	echo "tagged $tag"

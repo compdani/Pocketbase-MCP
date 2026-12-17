@@ -28,6 +28,10 @@ public enum ChatOpenUI {
         CheckBoxGroup.self, CheckBoxItem.self, RadioGroup.self, RadioItem.self
     ])
 
+    static func responseDisabled(_ library: OpenUILibrary, streaming: Bool, busy: Bool) -> Bool {
+        streaming || (busy && !library.componentNames.contains("SourceLink"))
+    }
+
     static func program(_ content: String) -> String? {
         var text = content.trimmingCharacters(in: .whitespacesAndNewlines)
         if let newline = text.firstIndex(of: "\n"),
@@ -75,6 +79,12 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// Disable controls that send chat actions while the composer is unavailable.
+    /// Navigation and other local controls can remain available in completed replies.
+    @Entry public var chatActionsDisabled = false
+}
+
 private struct ChatResponse: View {
     let source: String
     let streaming: Bool
@@ -95,6 +105,7 @@ private struct ChatResponse: View {
     }
 
     var body: some View {
+        let busy = model.isRunning || model.isComposerDisabled
         VStack(alignment: .leading) {
             OpenUIView(source, isStreaming: streaming, state: $state)
                 .openUILibrary(library)
@@ -104,7 +115,8 @@ private struct ChatResponse: View {
                     if let action { action(event, send) }
                     else { review = ChatOpenUI.message(event) }
                 }
-                .disabled(streaming || model.isRunning || model.isComposerDisabled)
+                .environment(\.chatActionsDisabled, busy)
+                .disabled(ChatOpenUI.responseDisabled(library, streaming: streaming, busy: busy))
             if invalid && !streaming {
                 DisclosureGroup("Some content could not be displayed. View source") {
                     Text(verbatim: source).font(.body.monospaced()).textSelection(.enabled)

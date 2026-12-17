@@ -201,10 +201,10 @@ func TestManifestEnvBehaviors(t *testing.T) {
 	}
 }
 
-func TestBadCollectionChangeKeepsSnapshot(t *testing.T) {
+func TestBadCollectionChangeDisablesEntry(t *testing.T) {
 	env := newTestEnv(t)
 	before := envSrvConfigs(t, env)
-	// rename deals.name field -> manifest revalidation fails, previous snapshot kept
+	// rename deals.name field -> manifest revalidation fails, invalid entry is disabled
 	deals, err := env.app.FindCollectionByNameOrId("deals")
 	if err != nil {
 		t.Fatal(err)
@@ -219,26 +219,13 @@ func TestBadCollectionChangeKeepsSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := envSrvConfigs(t, env)
-	if len(after) != len(before) {
-		t.Fatalf("snapshot changed after bad change: before %d after %d", len(before), len(after))
+	if len(after) != len(before)-1 {
+		t.Fatalf("expected only deals to be disabled: %d -> %d", len(before), len(after))
 	}
-	found := false
-	for _, c := range after {
-		if c.Name == "deals" {
-			found = true
-			hasName := false
-			for _, rf := range c.ReadFields {
-				if rf == "name" {
-					hasName = true
-				}
-			}
-			if !hasName {
-				t.Fatal("previous snapshot lost deals.name")
-			}
+	for _, cfg := range after {
+		if cfg.Name == "deals" {
+			t.Fatal("invalid entry still available")
 		}
-	}
-	if !found {
-		t.Fatal("deals missing from kept snapshot")
 	}
 	if tf, ok := deals.Fields.GetByName("name_renamed").(*core.TextField); ok {
 		tf.Name = "name"

@@ -20,11 +20,13 @@ import (
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"github.com/compdani/pb-postgress/apis"
 	"github.com/compdani/pb-postgress/core"
 	"github.com/compdani/pb-postgress/tools/hook"
 	"github.com/compdani/pb-postgress/tools/router"
 	"github.com/compdani/pb-postgress/tools/search"
 	"github.com/compdani/pb-postgress/tools/types"
+	"github.com/spf13/cast"
 
 	pbmcp "github.com/compdani/pocketbase-mcp"
 )
@@ -38,6 +40,7 @@ type Adapter struct {
 	app core.App
 	cfg pbmcp.Config
 
+	rebuildMu sync.Mutex
 	mu        sync.RWMutex
 	configs   map[string]*pbmcp.CollectionConfig
 	order     []string
@@ -100,7 +103,7 @@ func New(app core.App, cfg pbmcp.Config) (*Server, error) {
 	rebuild := func(e *core.CollectionEvent) error {
 		err := e.Next()
 		if rerr := a.rebuild(); rerr != nil {
-			a.app.Logger().Warn("MCP: keeping previous manifest snapshot after failed revalidation", "error", rerr)
+			a.app.Logger().Warn("MCP: disabled invalid manifest entries after revalidation", "error", rerr)
 		}
 		return err
 	}
@@ -315,6 +318,9 @@ func (a *Adapter) VisibleCollections(p pbmcp.Principal) []*pbmcp.CollectionConfi
 }
 
 func (a *Adapter) rebuild() error {
+	a.rebuildMu.Lock()
+	defer a.rebuildMu.Unlock()
+	var failures []error
 	manifest := a.cfg.EffectiveManifest()
 	configs := map[string]*pbmcp.CollectionConfig{}
 	order := []string{}
@@ -339,21 +345,21 @@ func (a *Adapter) rebuild() error {
 				a.app.Logger().Warn("MCP: optional collection unavailable, skipping", "collection", entry.Collection)
 				continue
 			}
-			return fmt.Errorf("manifest: collection %q not found", entry.Collection)
+			failures = append(failures, fmt.Errorf("manifest: collection %q not found", entry.Collection))
+			continue
 		}
 		if prev, ok := prevIDs[entry.Collection]; ok && prev != col.Id {
-			return fmt.Errorf("manifest: collection %q now resolves to a different collection ID (%s -> %s); refusing to silently redirect", entry.Collection, prev, col.Id)
+			failures = append(failures, fmt.Errorf("manifest: collection %q now resolves to a different collection ID (%s -> %s); refusing to silently redirect", entry.Collection, prev, col.Id))
+			continue
 		}
 		built, err := pbmcp.BuildCollectionConfig(entry, a.schemaFor(col), resolve)
 		if err != nil {
-			if entry.Optional {
-				// optional only covers missing collections; schema errors on existing collections are fatal per plan
-				return err
-			}
-			return err
+			failures = append(failures, err)
+			continue
 		}
 		if _, dup := configs[built.Name]; dup {
-			return fmt.Errorf("manifest: duplicate collection %q in snapshot", built.Name)
+			failures = append(failures, fmt.Errorf("manifest: duplicate collection %q in snapshot", built.Name))
+			continue
 		}
 		configs[built.Name] = built
 		order = append(order, built.Name)
@@ -373,13 +379,13 @@ func (a *Adapter) rebuild() error {
 	}
 	a.stableIDs = merged
 	a.mu.Unlock()
-	return nil
+	return errors.Join(failures...)
 }
 
-// Refresh rebuilds the registry (called by hooks; exported for tests). A failed rebuild keeps the previous snapshot.
+// Refresh rebuilds the registry (called by hooks; exported for tests). Invalid entries stay unavailable until they validate again.
 func (a *Adapter) Refresh() {
 	if err := a.rebuild(); err != nil {
-		a.app.Logger().Warn("MCP: keeping previous manifest snapshot after failed revalidation", "error", err)
+		a.app.Logger().Warn("MCP: disabled invalid manifest entries after revalidation", "error", err)
 	}
 }
 
@@ -550,25 +556,20 @@ func convertInValues(spec pbmcp.ResolvedFilter, value any) ([]any, error) {
 }
 
 func convertFilterValue(spec pbmcp.ResolvedFilter, value any) (any, error) {
-	if spec.Operator == "gte" || spec.Operator == "lte" || spec.Operator == "gt" || spec.Operator == "lt" {
-		if spec.Info.Type == core.FieldTypeDate || spec.Info.Type == core.FieldTypeAutodate {
-			s, ok := value.(string)
-			if !ok {
-				return nil, errors.New("expected a date string")
-			}
-			s = strings.TrimSpace(s)
-			dt, err := types.ParseDateTime(s)
-			if err != nil || dt.IsZero() {
-				return nil, fmt.Errorf("invalid date %q", s)
-			}
-			if spec.Operator == "lte" && len(s) == len("2006-01-02") {
-				dt = dt.Add(24*time.Hour - time.Millisecond)
-			}
-			return dt.String(), nil
+	if spec.Info.Type == core.FieldTypeDate || spec.Info.Type == core.FieldTypeAutodate {
+		s, ok := value.(string)
+		if !ok {
+			return nil, errors.New("expected a date string")
 		}
-		if spec.Info.Type == core.FieldTypeNumber {
-			return toNumber(value)
+		s = strings.TrimSpace(s)
+		dt, err := types.ParseDateTime(s)
+		if err != nil || dt.IsZero() {
+			return nil, fmt.Errorf("invalid date %q", s)
 		}
+		if spec.Operator == "lte" && len(s) == len("2006-01-02") {
+			dt = dt.Add(24*time.Hour - time.Millisecond)
+		}
+		return dt.String(), nil
 	}
 	switch spec.Info.Type {
 	case core.FieldTypeNumber:
@@ -744,10 +745,13 @@ func (a *Adapter) Search(_ context.Context, p pbmcp.Principal, cfg *pbmcp.Collec
 	if len(cfg.Expand) > 0 && len(records) > 0 {
 		a.app.ExpandRecords(records, cfg.Expand, a.accessCheckedExpandFetch(info))
 	}
+	if err := a.enrich(info, records); err != nil {
+		return nil, err
+	}
 	results := make([]map[string]any, 0, len(records))
 	for _, record := range records {
 		item := map[string]any{"id": record.Id, "collection": cfg.Name, "title": a.recordTitle(record, cfg), "url": recordURL(baseURL, record, cfg), "fields": summaryFields(record, cfg)}
-		if updated := record.GetString("updated"); updated != "" {
+		if updated := publicString(record.PublicExport(), "updated"); updated != "" {
 			item["updated"] = updated
 		}
 		if related := a.relatedSummaries(record, cfg); len(related) > 0 {
@@ -790,8 +794,23 @@ func (a *Adapter) Fetch(_ context.Context, p pbmcp.Principal, cfg *pbmcp.Collect
 	if len(cfg.Expand) > 0 {
 		a.app.ExpandRecord(record, cfg.Expand, a.accessCheckedExpandFetch(info))
 	}
+	if err := a.enrich(info, []*core.Record{record}); err != nil {
+		return nil, err
+	}
 	recMap := a.projectRecord(record, cfg)
 	return map[string]any{"id": record.Id, "collection": cfg.Name, "title": a.recordTitle(record, cfg), "url": recordURL(baseURL, record, cfg), "record": recMap}, nil
+}
+
+// Use PocketBase's caller-aware email visibility and OnRecordEnrich hooks.
+// Expansions are separately authorized by accessCheckedExpandFetch.
+func (a *Adapter) enrich(info *core.RequestInfo, records []*core.Record) error {
+	if len(records) == 0 {
+		return nil
+	}
+	e := &core.RequestEvent{App: a.app, Auth: info.Auth}
+	e.Request = httptest.NewRequest(http.MethodGet, "/api/collections/"+records[0].Collection().Name+"/records", nil)
+	e.Set(core.RequestEventKeyInfoContext, info.Context)
+	return apis.EnrichRecords(e, records)
 }
 
 func (a *Adapter) accessCheckedExpandFetch(info *core.RequestInfo) core.ExpandFetchFunc {
@@ -802,7 +821,7 @@ func (a *Adapter) accessCheckedExpandFetch(info *core.RequestInfo) core.ExpandFe
 		if err != nil {
 			return nil, err
 		}
-		return a.app.FindRecordsByIds(relCollection, relIds, func(q *dbx.SelectQuery) error {
+		records, err := a.app.FindRecordsByIds(relCollection, relIds, func(q *dbx.SelectQuery) error {
 			if !a.collectionVisible(relCollection) {
 				return fmt.Errorf("only superusers can view %q records", relCollection.Name)
 			}
@@ -828,6 +847,13 @@ func (a *Adapter) accessCheckedExpandFetch(info *core.RequestInfo) core.ExpandFe
 			q.AndWhere(expr)
 			return resolver.UpdateQuery(q)
 		})
+		if err != nil {
+			return nil, err
+		}
+		if err := a.enrich(&expandInfo, records); err != nil {
+			return nil, err
+		}
+		return records, nil
 	}
 }
 
@@ -901,6 +927,10 @@ func (a *Adapter) Write(ctx context.Context, p pbmcp.Principal, operation string
 			info := requestInfoFor(a.principalFor(p))
 			a.app.ExpandRecord(record, cfg.Expand, a.accessCheckedExpandFetch(info))
 		}
+		if err := a.enrich(requestInfoFor(a.principalFor(p)), []*core.Record{record}); err != nil {
+			// The write already succeeded. Never fall back to raw fields.
+			return result, nil
+		}
 		result["title"] = a.recordTitle(record, cfg)
 		result["url"] = recordURL(baseURL, record, cfg)
 		result["record"] = a.projectRecord(record, cfg)
@@ -960,6 +990,7 @@ func projectMap(src map[string]any, fields []string) map[string]any {
 
 func (a *Adapter) projectRecord(record *core.Record, cfg *pbmcp.CollectionConfig) map[string]any {
 	src := record.PublicExport()
+	delete(src, "expand")
 	out := projectMap(src, cfg.ReadFields)
 	// expanded relations: only configured relation fields
 	if len(cfg.Expand) > 0 {
@@ -969,6 +1000,9 @@ func (a *Adapter) projectRecord(record *core.Record, cfg *pbmcp.CollectionConfig
 			fields := []string{"id"}
 			if hasSpec && len(relSpec.Fields) > 0 {
 				fields = relSpec.Fields
+			}
+			if _, ok := src[name]; !ok {
+				continue
 			}
 			if one := record.ExpandedOne(name); one != nil {
 				expand[name] = projectMap(one.PublicExport(), fields)
@@ -1073,7 +1107,13 @@ func describeAPIError(status int, body []byte) string {
 
 // --- presentation helpers ---
 
+// Match Record.GetString formatting without reading past PublicExport.
+func publicString(fields map[string]any, name string) string {
+	return cast.ToString(fields[name])
+}
+
 func (a *Adapter) recordTitle(record *core.Record, cfg *pbmcp.CollectionConfig) string {
+	src := record.PublicExport()
 	sep := cfg.TitleSep
 	if sep == "" {
 		sep = " "
@@ -1081,7 +1121,7 @@ func (a *Adapter) recordTitle(record *core.Record, cfg *pbmcp.CollectionConfig) 
 	parts := make([]string, 0, len(cfg.TitleFields))
 next:
 	for _, field := range cfg.TitleFields {
-		value := strings.TrimSpace(record.GetString(field))
+		value := strings.TrimSpace(publicString(src, field))
 		if value == "" {
 			continue
 		}
@@ -1099,6 +1139,9 @@ next:
 	// Append expanded relation titles (e.g. inquiries -> contact name),
 	// mirroring customjs's inquiryTitle without a per-collection func.
 	for _, expName := range cfg.Expand {
+		if _, ok := src[expName]; !ok {
+			continue
+		}
 		if rel := record.ExpandedOne(expName); rel != nil {
 			if relCfg, ok := a.LookupCollection(rel.Collection().Name); ok {
 				relFields := []string{}
@@ -1108,8 +1151,8 @@ next:
 				// only use relation title fields that are exposed via the relation projection
 				subParts := []string{}
 				for _, tf := range relCfg.TitleFields {
-					if len(relFields) == 0 || slices.Contains(relFields, tf) {
-						if v := strings.TrimSpace(rel.GetString(tf)); v != "" {
+					if slices.Contains(relFields, tf) {
+						if v := strings.TrimSpace(publicString(rel.PublicExport(), tf)); v != "" {
 							subParts = append(subParts, v)
 						}
 					}
@@ -1129,7 +1172,7 @@ next:
 
 func recordURL(baseURL string, record *core.Record, cfg *pbmcp.CollectionConfig) string {
 	if cfg.URLField != "" {
-		if c := strings.TrimSpace(record.GetString(cfg.URLField)); c != "" {
+		if c := strings.TrimSpace(publicString(record.PublicExport(), cfg.URLField)); c != "" {
 			return c
 		}
 	}
@@ -1138,6 +1181,7 @@ func recordURL(baseURL string, record *core.Record, cfg *pbmcp.CollectionConfig)
 
 func summaryFields(record *core.Record, cfg *pbmcp.CollectionConfig) map[string]any {
 	out := map[string]any{}
+	src := record.PublicExport()
 	for _, name := range cfg.SummaryFields {
 		if len(cfg.ReadFields) > 0 && !slices.Contains(cfg.ReadFields, name) {
 			continue
@@ -1145,7 +1189,7 @@ func summaryFields(record *core.Record, cfg *pbmcp.CollectionConfig) map[string]
 		if _, ok := cfg.FieldMap[name]; !ok {
 			continue
 		}
-		switch v := record.Get(name).(type) {
+		switch v := src[name].(type) {
 		case nil:
 		case string:
 			if v = strings.TrimSpace(v); v != "" {
@@ -1162,7 +1206,7 @@ func summaryFields(record *core.Record, cfg *pbmcp.CollectionConfig) map[string]
 		case bool:
 			out[name] = v
 		default:
-			if s := record.GetString(name); s != "" {
+			if s := publicString(src, name); s != "" {
 				out[name] = truncate(s, summaryMaxChars)
 			}
 		}
@@ -1173,6 +1217,9 @@ func summaryFields(record *core.Record, cfg *pbmcp.CollectionConfig) map[string]
 func (a *Adapter) relatedSummaries(record *core.Record, cfg *pbmcp.CollectionConfig) map[string]any {
 	out := map[string]any{}
 	for _, name := range cfg.Expand {
+		if _, ok := record.PublicExport()[name]; !ok {
+			continue
+		}
 		rel := record.ExpandedOne(name)
 		if rel == nil {
 			continue
@@ -1190,7 +1237,7 @@ func (a *Adapter) relatedSummaries(record *core.Record, cfg *pbmcp.CollectionCon
 			parts := []string{}
 			for _, tf := range relCfg.TitleFields {
 				if slices.Contains(fields, tf) {
-					if v := strings.TrimSpace(rel.GetString(tf)); v != "" {
+					if v := strings.TrimSpace(publicString(projected, tf)); v != "" {
 						parts = append(parts, v)
 					}
 				}

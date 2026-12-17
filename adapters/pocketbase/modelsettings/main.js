@@ -106,6 +106,10 @@ function renderModelSettings() {
         kind.disabled = Boolean(saved);
         const enabled = element("input", { type: "checkbox", checked: saved?.enabled ?? true });
         const baseURL = element("input", { type: "url", value: saved?.baseURL || "", placeholder: "Use provider default" });
+        if (saved?.kind === "codex") {
+            baseURL.readOnly = true;
+            baseURL.title = "Create a new ChatGPT plan provider to change its endpoint.";
+        }
         const wire = select([["chat", "Chat Completions"], ["responses", "Responses"]], saved?.wireAPI || "chat");
         const key = element("input", { type: "password", autocomplete: "new-password", placeholder: saved?.hasApiKey ? "Key configured" : "" });
         const clearKey = element("input", { type: "checkbox" });
@@ -126,6 +130,10 @@ function renderModelSettings() {
         const wireField = field("OpenAI API", wire);
         const keyField = field("API key", key);
         const clearField = field("Remove stored API key", clearKey);
+        const clearHeaders = element("input", { type: "checkbox" });
+        const names = saved?.headerNames || [];
+        const headersField = field("Remove stored headers (" + names.join(", ") + ")", clearHeaders);
+        headersField.hidden = names.length === 0;
         function updateKind() {
             wireField.hidden = kind.value !== "openai";
             keyField.hidden = kind.value === "codex";
@@ -161,7 +169,7 @@ function renderModelSettings() {
         }
         const form = element("form", { autocomplete: "off" },
             field("Provider ID", id), field("Display name", label), field("Provider type", kind),
-            field("Enabled", enabled), field("Base URL", baseURL), wireField, keyField, clearField,
+            field("Enabled", enabled), field("Base URL", baseURL), wireField, keyField, clearField, headersField,
             field("Model IDs (one per line)", modelIDs), field("Provider default model", defaultModel), actions,
         );
         if (saved?.lastError) {
@@ -187,6 +195,7 @@ function renderModelSettings() {
                 if (body.kind !== "codex" && (key.value || clearKey.checked)) {
                     body.apiKey = clearKey.checked ? "" : key.value;
                 }
+                if (clearHeaders.checked) body.headers = {};
                 await providers(providerPath, saved ? "PATCH" : "POST", body);
                 key.value = "";
                 await load(body.id, "Provider saved.");

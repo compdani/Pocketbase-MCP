@@ -1,3 +1,4 @@
 import PBMCPChatOpenUI
 
-print(ChatOpenUI.library.specJSON)
+let library = CommandLine.arguments.contains("--source-links") ? ChatOpenUI.withSourceLinks : ChatOpenUI.library
+print(library.specJSON)

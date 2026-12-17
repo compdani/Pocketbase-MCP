@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	ganigeorgiev.com/pocketbase/pocketbase v0.43.0
-	github.com/compdani/pocketbase-mcp v0.3.3
+	github.com/compdani/pocketbase-mcp v0.3.4
 	github.com/compdani/pocketbase-mcp/adapters/pocketbase v0.0.0
 )
 

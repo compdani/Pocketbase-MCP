@@ -1,9 +1,41 @@
 // Optional entry point. Keep React and the component library out of the core client.
 import { Component, createElement as h, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BuiltinActionType, Renderer } from '@openuidev/react-lang';
+import { z } from 'zod';
+import { sourceLinkPath } from './source-link.mjs';
+import { BuiltinActionType, Renderer, defineComponent, useIsStreaming } from '@openuidev/react-lang';
 import { openuiLibrary, openuiPromptOptions } from '@openuidev/react-ui/genui-lib';
 import { openUIPrompt as generatePrompt } from './openui-prompt.mjs';
+
+export { sourceLinkPath };
+
+// Keep the route policy and router local to this library, including when
+// independent panels share a page. No DOM access during spec generation.
+export function withSourceLinks({ library = openuiLibrary, basePath = '/admin', navigate } = {}) {
+  if (!sourceLinkPath(basePath, basePath)) throw new TypeError('Invalid SourceLink basePath');
+  const SourceLink = defineComponent({
+    name: 'SourceLink',
+    description: 'In-app source citation. Copy source.href exactly from a tool result.',
+    props: z.object({ label: z.string(), href: z.string() }),
+    component: ({ props }) => {
+      const streaming = useIsStreaming();
+      const path = sourceLinkPath(props.href, basePath);
+      if (!path || streaming) return h('span', null, props.label);
+      return h('a', {
+        // A host document may have a cross-origin <base> or target="_blank".
+        href: window.location.origin + path,
+        target: '_self',
+        onClick(event) {
+          if (!navigate || event.defaultPrevented || event.button !== 0 ||
+              event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          navigate(path);
+        },
+      }, props.label);
+    },
+  });
+  return library.extend({ components: { add: [SourceLink] } });
+}
 
 export function openUIPrompt(library = openuiLibrary, options) {
   return generatePrompt(library, openuiPromptOptions, options);

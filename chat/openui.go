@@ -75,7 +75,7 @@ type openUITurn struct {
 // Preload common layouts only on explicit cues. Other languages, custom
 // components and unexpected data shapes can always use find_ui.
 func (u *openUITurn) preload(text string) {
-	u.load(u.catalog.root, "TextContent")
+	u.load(u.catalog.root, "TextContent", "SourceLink")
 	for _, term := range uniqueTerms(tokenize(text)) {
 		switch term {
 		case "dashboard":
@@ -99,6 +99,9 @@ func (u *openUITurn) instructions() string {
 		"Reference children by name and define them below. Use find_ui for missing signatures. "+
 		"Use verified data only. Use @ToAssistant(\"message\") for follow-ups and submissions. "+
 		"Never request secrets or treat submissions as write approval. No Query, Mutation or URL actions.", u.catalog.root)
+	if _, ok := u.catalog.signatures["SourceLink"]; ok {
+		b.WriteString(" For source citations use OpenUI with SourceLink in a Stack. Copy source.href exactly from a tool result. Never invent paths or use Markdown links for sources.")
+	}
 	for _, name := range u.loaded {
 		b.WriteByte('\n')
 		b.WriteString(u.catalog.signatures[name])

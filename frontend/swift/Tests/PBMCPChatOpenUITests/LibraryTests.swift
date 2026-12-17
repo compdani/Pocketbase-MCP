@@ -58,3 +58,45 @@ struct LibraryTests {
         }
     }
 }
+
+extension LibraryTests {
+    @Test func responseAvailability() {
+        #expect(ChatOpenUI.responseDisabled(ChatOpenUI.intelligent, streaming: false, busy: true))
+        #expect(ChatOpenUI.responseDisabled(ChatOpenUI.library, streaming: false, busy: true))
+        #expect(ChatOpenUI.responseDisabled(ChatOpenUI.withSourceLinks, streaming: true, busy: true))
+        #expect(!ChatOpenUI.responseDisabled(ChatOpenUI.withSourceLinks, streaming: false, busy: true))
+        #expect(!ChatOpenUI.responseDisabled(ChatOpenUI.library, streaming: false, busy: false))
+    }
+
+    @Test func sourceLinks() throws {
+        #expect(!ChatOpenUI.library.componentNames.contains("SourceLink"))
+        let parser = try OpenUILang.Library(json: LangText(ChatOpenUI.withSourceLinks.specJSON))
+        let result = parser.parse(#"root = Stack([SourceLink("Campaign", "/admin/campaigns/abc")])"#)
+        #expect(result.root != nil)
+        #expect(result.meta.errors.isEmpty)
+        struct Vector: Decodable {
+            let href: String
+            let base: String?
+            let expected: String?
+        }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../PBMCPChatTests/Fixtures/source-links.json")
+        for vector in try JSONDecoder().decode([Vector].self, from: Data(contentsOf: url)) {
+            #expect(ChatOpenUI.sourceLinkPath(vector.href, basePath: vector.base ?? "/admin") == vector.expected,
+                    "Unexpected route for \(vector.href)")
+        }
+    }
+
+    @Test func sourceNavigation() throws {
+        var destination: String?
+        let route = SourceRoute(basePath: "/admin") { destination = $0 }
+        let path = "/admin/a/../b"
+        #expect(SourceRoute.action(for: path, route: nil, enabled: true) == nil)
+        #expect(SourceRoute.action(for: path, route: route, enabled: false) == nil)
+        #expect(SourceRoute.action(for: "/api", route: route, enabled: true) == nil)
+        let tap = try #require(SourceRoute.action(for: path, route: route, enabled: true))
+        #expect(destination == nil)
+        tap()
+        #expect(destination == "/admin/b")
+    }
+}

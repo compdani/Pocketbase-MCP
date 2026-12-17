@@ -1224,6 +1224,20 @@ func (s *ChatStore) AppendMessage(ctx context.Context, owner chat.OwnerKey, m ch
 		if created.IsZero() {
 			created = chatNow()
 		}
+		// Millisecond ties otherwise sort by random id, sometimes placing
+		// a tool result ahead of its call. Serialize under the conversation transaction.
+		params := chatOwnerParams(owner)
+		params[chatFieldConversation] = m.ConversationID
+		latest, err := tx.FindRecordsByFilter(s.messages, chatFieldOwnerKey+" = {:ownerKey} && "+chatFieldConversation+" = {:conversation}", "-"+chatFieldCreatedAt+",-id", 1, 0, params)
+		if err != nil {
+			return err
+		}
+		if len(latest) > 0 {
+			last := latest[0].GetDateTime(chatFieldCreatedAt).Time()
+			if !created.After(last) {
+				created = last.Add(time.Millisecond)
+			}
+		}
 		rec.Set(chatFieldCreatedAt, created)
 		if err := tx.WithContext(ctx).Save(rec); err != nil {
 			return err

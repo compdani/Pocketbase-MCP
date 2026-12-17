@@ -133,3 +133,18 @@ func TestOpenUIPlannerAndCollision(t *testing.T) {
 		t.Fatal("invalid spec")
 	}
 }
+
+func TestOpenUISourceLinksOptIn(t *testing.T) {
+	catalog := uiFixture(t)
+	turn := &openUITurn{catalog: catalog}
+	turn.preload("Show campaigns")
+	if strings.Contains(turn.instructions(), "SourceLink") {
+		t.Fatal("advertised unregistered source links")
+	}
+	catalog.signatures["SourceLink"] = "SourceLink(label: string, href: string)"
+	turn.preload("Show campaigns")
+	got := turn.instructions()
+	if !strings.Contains(got, catalog.signatures["SourceLink"]) || !strings.Contains(got, "source.href") {
+		t.Fatalf("missing source link instructions: %s", got)
+	}
+}

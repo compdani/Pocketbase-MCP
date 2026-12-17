@@ -1801,43 +1801,47 @@ func providerMessagesWith(msgs []Message, attachments map[string][]byte) []provi
 	return out
 }
 
-// normalizeHistory drops tool calls without a stored result and results whose
-// call is not in the history. A turn cancelled mid tool-call leaves such a
-// pair behind; providers reject it, and the model should not see a call it can
-// never receive an answer to.
+// normalizeHistory pairs calls with their results within a user turn. Older
+// stores sorted millisecond ties by random ID, so a result may precede its
+// call. Consume each result once and emit it immediately after its assistant.
 func normalizeHistory(msgs []provider.Message) []provider.Message {
-	resolved := make(map[string]bool, len(msgs))
-	for _, m := range msgs {
-		if m.Role == provider.RoleTool {
-			resolved[m.ToolCallID] = true
-		}
-	}
-
 	out := make([]provider.Message, 0, len(msgs))
-	declared := make(map[string]bool, len(msgs))
-	for _, m := range msgs {
-		switch m.Role {
-		case provider.RoleAssistant:
-			calls := make([]provider.ToolCall, 0, len(m.ToolCalls))
-			for _, c := range m.ToolCalls {
-				if !resolved[c.ID] {
-					continue
-				}
-				declared[c.ID] = true
-				calls = append(calls, c)
+	for len(msgs) > 0 {
+		end := 1
+		for end < len(msgs) && msgs[end].Role != provider.RoleUser {
+			end++
+		}
+		turn := msgs[:end]
+		msgs = msgs[end:]
+		results := make(map[string][]provider.Message)
+		for _, m := range turn {
+			if m.Role == provider.RoleTool && m.ToolCallID != "" {
+				results[m.ToolCallID] = append(results[m.ToolCallID], m)
 			}
-			m.ToolCalls = calls
+		}
+		for _, m := range turn {
+			if m.Role == provider.RoleTool {
+				continue
+			}
+			if m.Role != provider.RoleAssistant {
+				out = append(out, m)
+				continue
+			}
+			var calls []provider.ToolCall
+			var matched []provider.Message
+			for _, c := range m.ToolCalls {
+				if queue := results[c.ID]; len(queue) > 0 {
+					calls = append(calls, c)
+					matched = append(matched, queue[0])
+					results[c.ID] = queue[1:]
+				}
+			}
 			if m.Text == "" && len(calls) == 0 {
 				continue
 			}
+			m.ToolCalls = calls
 			out = append(out, m)
-		case provider.RoleTool:
-			if !declared[m.ToolCallID] {
-				continue
-			}
-			out = append(out, m)
-		default:
-			out = append(out, m)
+			out = append(out, matched...)
 		}
 	}
 	return out

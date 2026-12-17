@@ -535,3 +535,29 @@ func TestRouterReplacesManagerWhenOAuthBaseChanges(t *testing.T) {
 		t.Fatalf("manager was not rebuilt for the new OAuth base URL")
 	}
 }
+
+func TestAdminDestinationChangeRequiresFreshSecrets(t *testing.T) {
+	store := newFakeStore()
+	store.providers["gw"] = Provider{ID: "gw", Kind: KindOpenAI, Enabled: true, Models: []Model{{ID: "m1"}}, BaseURL: "https://original.invalid", APIKey: "secret", Headers: map[string]string{"X-Key": "secret"}}
+	admin, err := NewAdmin(RouterOptions{Scope: testScope(), Store: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Router().Close()
+	ctx := context.Background()
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("unexpected network access") }))
+	defer endpoint.Close()
+	empty := ""
+	in := chat.ProviderInput{ID: "gw", BaseURL: &endpoint.URL}
+	if _, err := admin.TestProviderConfig(ctx, in); err == nil {
+		t.Fatal("allowed test with saved secrets")
+	}
+	in.APIKey = &empty
+	if _, err := admin.SaveProvider(ctx, "gw", in); err == nil {
+		t.Fatal("retained saved headers")
+	}
+	in.Headers = map[string]string{}
+	if _, err := admin.SaveProvider(ctx, "gw", in); err != nil {
+		t.Fatal(err)
+	}
+}

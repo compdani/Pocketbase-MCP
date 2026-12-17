@@ -340,3 +340,43 @@ func TestChatAuthenticateCarriesToolTimeout(t *testing.T) {
 		t.Fatalf("executor tool timeout = %+v", caller.Tools)
 	}
 }
+
+func TestCustomToolPanic(t *testing.T) {
+	f := newProposalsFixture(t)
+	p := chatPrincipal(f.host, "good")
+	var audit string
+	f.srv.cfg.AuditFunc = func(e AuditEvent) { audit = e.Outcome }
+	for _, write := range []bool{false, true} {
+		spec := ToolSpec{Name: "broken", Write: write, Handler: func(context.Context, CallContext, map[string]any) (any, error) { panic("private") }}
+		value, msg, rpcErr := f.srv.callCustom(context.Background(), p, "http://test", "chat", spec, map[string]any{}, 1)
+		_, unknown := value.(toolOutcomeUnknown)
+		if rpcErr != nil || unknown != write || (write && (msg != outcomeUnknownFallback || audit != "unknown")) || (!write && (msg != "Tool execution failed." || audit != "error")) {
+			t.Fatalf("write=%v outcome=%s value=%v error=%s rpc=%v", write, audit, value, msg, rpcErr)
+		}
+	}
+}
+
+func TestWriteOutputFailureIsUnknown(t *testing.T) {
+	f := newProposalsFixture(t)
+	p := chatPrincipal(f.host, "good")
+	var outcome string
+	f.srv.cfg.AuditFunc = func(e AuditEvent) { outcome = e.Outcome }
+	for _, tc := range []struct {
+		name   string
+		value  any
+		schema map[string]any
+		limit  int64
+	}{
+		{"schema", "wrong", map[string]any{"type": "object"}, 0},
+		{"encoding", make(chan int), nil, 0},
+		{"size", "oversized", nil, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := ToolSpec{Name: "write_tool", Write: true, OutputSchema: tc.schema, MaxResponseBytes: tc.limit, Handler: func(context.Context, CallContext, map[string]any) (any, error) { return tc.value, nil }}
+			result, msg, rpc := f.srv.callCustom(context.Background(), p, "http://test", "chat", spec, map[string]any{}, 1)
+			if _, ok := result.(toolOutcomeUnknown); !ok || rpc != nil || msg != outcomeUnknownFallback || outcome != "unknown" {
+				t.Fatalf("result=%v message=%q rpc=%v audit=%q", result, msg, rpc, outcome)
+			}
+		})
+	}
+}

@@ -33,6 +33,22 @@ import (
 func Run(t *testing.T, newStore func(t *testing.T) chat.Store) {
 	t.Helper()
 
+	t.Run("MessageTimestampTies", func(t *testing.T) {
+		s := newStore(t)
+		owner := ownerKey()
+		c := mustCreateConversation(t, s, owner, "ties")
+		at := time.Now().UTC().Truncate(time.Millisecond)
+		for _, id := range []string{"zzzzzzzzzzzzzzz", "aaaaaaaaaaaaaaa"} {
+			_, err := s.AppendMessage(ctx(), owner, chat.Message{ID: id, Role: chat.RoleAssistant, ConversationID: c.ID, CreatedAt: at, Parts: []chat.Part{{Type: chat.PartText, Text: id}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		items, _, err := s.ListMessages(ctx(), owner, c.ID, chat.Page{})
+		if err != nil || len(items) != 2 || items[0].Parts[0].Text != "zzzzzzzzzzzzzzz" {
+			t.Fatalf("lost append order: %+v %v", items, err)
+		}
+	})
 	t.Run("ConversationLifecycle", func(t *testing.T) {
 		testConversationLifecycle(t, newStore(t))
 	})

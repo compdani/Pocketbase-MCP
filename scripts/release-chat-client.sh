@@ -39,7 +39,7 @@ if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
 	exit 1
 fi
 
-(cd frontend/client && node --test >/dev/null) || {
+(cd frontend/client && node --test && npm run test:openui) || {
 	echo "the client tests fail; fix them first" >&2
 	exit 1
 }

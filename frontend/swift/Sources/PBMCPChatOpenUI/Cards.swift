@@ -20,9 +20,10 @@ import SwiftUI
     var variant: String?
     var size: String?
     var shape: String?
+    @Environment(\.chatActionsDisabled) private var actionsDisabled
     @Environment(\.openUITrigger) private var trigger
     var body: some View {
-        Button { trigger(name, action) } label: { icon }.accessibilityLabel(name).buttonStyle(.bordered)
+        Button { trigger(name, action) } label: { icon }.accessibilityLabel(name).buttonStyle(.bordered).disabled(actionsDisabled)
     }
 }
 
@@ -216,6 +217,7 @@ private struct CardCollection: View {
     let layout: String?
     let action: OpenUIActionPlan?
     let gap: OpenUIValue?
+    @Environment(\.chatActionsDisabled) private var actionsDisabled
     @Environment(\.openUITrigger) private var trigger
 
     @ViewBuilder private var cards: some View {
@@ -225,7 +227,7 @@ private struct CardCollection: View {
                 if let action {
                     Button("Select") {
                         trigger("Select", action, itemContext: .record([("itemIndex", .number(Double(i)))]))
-                    }.buttonStyle(.bordered)
+                    }.buttonStyle(.bordered).disabled(actionsDisabled)
                 }
             }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .background(.secondary.opacity(0.08), in: .rect(cornerRadius: 14))

@@ -1,6 +1,6 @@
 import { JSDOM } from 'jsdom';
 import { strict as assert } from 'node:assert';
-const { window } = new JSDOM('<!DOCTYPE html><html><body></body></html>', { pretendToBeVisual: true });
+const { window } = new JSDOM('<!DOCTYPE html><html><body></body></html>', { pretendToBeVisual: true, url: "https://app.test/" });
 for (const name of [
   'window',
   'document',
@@ -25,7 +25,7 @@ window.HTMLCanvasElement.prototype.getContext = () => ({
   measureText: (text) => ({ width: text.length * 8 }),
 });
 CSSStyleSheet.prototype.replaceSync = () => {};
-const { createOpenUI, openUIPrompt } = await import('../openui.mjs');
+const { createOpenUI, openUIPrompt, withSourceLinks } = await import('../openui.mjs');
 const { act, createElement } = await import('react');
 const { defineComponent } = await import('@openuidev/react-lang');
 const { openuiLibrary } = await import('@openuidev/react-ui/genui-lib');
@@ -36,7 +36,12 @@ const KPI = defineComponent({
   props: z.object({ value: z.string() }),
   component: ({ props }) => createElement('strong', null, props.value),
 });
-const library = openuiLibrary.extend({ components: { add: [KPI] } });
+let destination;
+const base = openuiLibrary.extend({ components: { add: [KPI] } });
+assert.doesNotMatch(openUIPrompt(base), /SourceLink/);
+const library = withSourceLinks({ library: base, navigate: path => { destination = path; } });
+assert.match(openUIPrompt(library), /source.href/);
+assert.throws(() => withSourceLinks({ basePath: '//evil' }), TypeError);
 const compact = openUIPrompt(library);
 const full = openUIPrompt(library, { mode: 'full' });
 assert.match(compact, /KPI\(value: string\)/);
@@ -54,7 +59,7 @@ const entry = {
   type: 'text',
   role: 'assistant',
   content:
-    'root = Stack([KPI("Sales"), Card([TextContent("May")]), chart, form])\nchart = BarChart(["May"], [Series("Sales", [20])])\nform = Form("trip", Buttons([Button("Plan", @ToAssistant("Plan trip"))]), [FormControl("City", Input("city", "Destination"))])',
+    'root = Stack([KPI("Sales"), SourceLink("Campaign", "/admin/a/../campaigns/abc?tab=1#top"), SourceLink("Invalid", "/admin/../api"), Card([TextContent("May")]), chart, form])\nchart = BarChart(["May"], [Series("Sales", [20])])\nform = Form("trip", Buttons([Button("Plan", @ToAssistant("Plan trip"))]), [FormControl("City", Input("city", "Destination"))])',
 };
 const state = { turn: { turnId: 't' }, activeConversationId: 'c', running: true };
 state.turn.text = entry.content;
@@ -84,6 +89,7 @@ await act(() => {
   document.body.append(node);
 });
 const shadow = node.shadowRoot;
+assert.equal(shadow.querySelector('a'), null);
 assert.equal(shadow.querySelector('button').disabled, true);
 state.running = false;
 binding.refresh();
@@ -92,6 +98,14 @@ await act(() => {
 });
 assert.match(shadow.textContent, /Sales/);
 assert.match(shadow.textContent, /May/);
+assert.equal(shadow.querySelectorAll('a').length, 1);
+assert.match(shadow.textContent, /Invalid/);
+const link = shadow.querySelector('a');
+assert.equal(link.target, '_self');
+assert.equal(link.href, 'https://app.test/admin/campaigns/abc?tab=1#top');
+link.click();
+assert.equal(destination, '/admin/campaigns/abc?tab=1#top');
+assert.equal(sent, undefined);
 const input = shadow.querySelector('input');
 window.confirm = () => false;
 await act(() => shadow.querySelector('button').click());
