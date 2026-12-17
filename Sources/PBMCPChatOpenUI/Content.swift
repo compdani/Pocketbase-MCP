@@ -130,13 +130,14 @@ import SwiftUI
     var image: Photo?
     var actionLabel: String?
     var action: OpenUIActionPlan?
+    @Environment(\.chatActionsDisabled) private var actionsDisabled
     @Environment(\.openUITrigger) private var trigger
     var body: some View {
         HStack {
             if let image { ChatImage(alt: image.alt ?? "", src: image.src).frame(width: 48) }
             CardHeader(title: title, subtitle: subtitle)
             Spacer()
-            if let action { Button(actionLabel ?? "Select") { trigger(actionLabel ?? title, action) } }
+            if let action { Button(actionLabel ?? "Select") { trigger(actionLabel ?? title, action) }.disabled(actionsDisabled) }
         }
     }
 }

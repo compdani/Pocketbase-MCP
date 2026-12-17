@@ -161,7 +161,43 @@ standalone system prompt instead. For the SDK's alternative Col-rooted catalog u
 `.chatOpenUI(library: ChatOpenUI.intelligent)` and generate the prompt
 from that library's spec.
 
+### Link to records in the app
+
+Automatic source citation guidance requires backend v0.3.4 or later.
+Use the source link catalog with your app’s router. Export the matching
+spec with `swift run --package-path frontend/swift ChatOpenUISpec --source-links`.
+
+```swift
+ChatPage(controller: controller) { EmptyView() }
+    .chatOpenUI(library: ChatOpenUI.withSourceLinks)
+    .chatSourceLinks(basePath: "/admin") { path in
+        router.push(path)
+    }
+```
+
+For `root = Stack([SourceLink("View campaign", "/admin/campaigns/abc")])`
+the router receives the normalized path on tap. Query strings and fragments
+are preserved. Paths outside the configured subtree, including traversal
+after normalization, render as text. Without a navigator all labels remain
+plain text. The host controls route authorization and redirects. To add
+more components, extend `ChatOpenUI.withSourceLinks` and export its updated spec.
+
+Use `/` or a prefix such as `/admin/team` with no trailing slash. Each
+segment accepts ASCII letters, digits, underscores, hyphens and tildes.
+The navigator receives the full path. Strip the prefix once if your router
+already supplies it. Hash routers must validate the fragment separately.
+The Vue parity check above uses the default spec without `--source-links`.
+
 ### Register your own views
+
+For a custom view that sends a chat action, read
+`@Environment(\.chatActionsDisabled) private var actionsDisabled` and apply
+`.disabled(actionsDisabled)` to its submit button. The chat ignores submissions
+while another reply is running or the composer is disabled. Local navigation
+can remain active in completed replies. The streaming reply itself is disabled.
+Libraries without SourceLink, including `ChatOpenUI.intelligent`, disable
+the entire response while busy. In SourceLink libraries, custom action
+buttons should use the environment key so navigation stays available.
 
 ```swift
 import PBMCPChatOpenUI

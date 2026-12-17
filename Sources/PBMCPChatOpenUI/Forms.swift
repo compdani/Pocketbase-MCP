@@ -2,6 +2,7 @@ import OpenUI
 import SwiftUI
 
 @OpenUIName("Form") @OpenUIComponent struct ChatForm: View {
+    @Environment(\.chatActionsDisabled) private var actionsDisabled
     var name: String
     var buttons: Buttons
     var fields: [FormControl]?
@@ -11,7 +12,7 @@ import SwiftUI
                 if let fields { ForEach(fields.indices, id: \.self) { i in fields[i] } }
                 buttons
             }.textFieldStyle(.roundedBorder)
-        }
+        }.disabled(actionsDisabled)
     }
 }
 
@@ -43,11 +44,12 @@ import SwiftUI
     var variant: String?
     var type: String?
     var size: String?
+    @Environment(\.chatActionsDisabled) private var actionsDisabled
     @Environment(\.openUITrigger) private var trigger
     var body: some View {
         let button = Button(label, role: type == "destructive" ? .destructive : nil) {
             trigger(label, action, validateForm: variant == nil || variant == "primary")
-        }
+        }.disabled(actionsDisabled)
         if variant == nil || variant == "primary" { button.buttonStyle(.borderedProminent) }
         else { button.buttonStyle(.bordered) }
     }
