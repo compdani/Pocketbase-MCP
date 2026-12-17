@@ -1126,6 +1126,10 @@ export function bindAgentPanel(element, controller, options = {}) {
   // so it never re-enables a composer the host disabled.
   let disabledByBinding = false;
   const restoreDraft = options.restoreDraft !== false;
+  const openUI = options.openUI?.(element, (text) => {
+    if (unbound || sending || state().running || state().sending || !state().activeConversationId) return;
+    onSubmit({ detail: { text, fromDraft: false, model: element.model, options: element.optionValues } });
+  });
 
   /** The line for an error, through the host's errorText option. */
   function textFor(error, text = errorText(error), code = errorCode(error)) {
@@ -1173,11 +1177,12 @@ export function bindAgentPanel(element, controller, options = {}) {
       }
     }
 
-    writeProperty(element, 'entries', entriesFromState(snapshot, {
+    const entries = entriesFromState(snapshot, {
       pendingText,
       contextReferences: options.contextReferences,
       proposalErrorText: proposalText,
-    }));
+    });
+    writeProperty(element, 'entries', openUI ? openUI.entries(entries, snapshot) : entries);
     // While a submit is on its way the element counts as running, so it
     // refuses another submit itself.
     writeProperty(element, 'running', snapshot.running === true || sending || snapshot.sending === true);
@@ -1636,6 +1641,7 @@ export function bindAgentPanel(element, controller, options = {}) {
     unbind() {
       if (unbound) return;
       unbound = true;
+      openUI?.dispose();
       for (const [target, type, handler] of listeners) target.removeEventListener(type, handler);
       listeners.length = 0;
       if (contextButton) contextButton.remove();

@@ -7,10 +7,10 @@ runs in browsers and in Node 22 using only standard web APIs.
 ## Install
 
 ```sh
-npm install https://codeload.github.com/compdani/pocketbase-mcp-chat-client/tar.gz/refs/tags/v0.1.10
+npm install https://codeload.github.com/compdani/pocketbase-mcp-chat-client/tar.gz/refs/tags/v0.2.0
 ```
 
-Chat client v0.1.10 works with PocketBase MCP backend v0.1.8 and later. Tool
+Chat client v0.2.0 works with PocketBase MCP backend v0.1.8 and later. Tool
 hints and `listTools` need backend v0.3.0 with `ToolHints` on; against an
 older server they are simply not sent.
 
@@ -585,4 +585,94 @@ plain JS, Vue and Svelte.
 
 ```sh
 node --test
+```
+
+## Optional OpenUI responses
+
+The `@pocketbase-mcp/chat-client/openui` entry point renders [OpenUI Lang](https://www.openui.com/docs/openui-lang/overview)
+inside an agent panel or page. It supports the full default component library,
+including cards and carousels, tables, charts, tabs, form fields and validation.
+Compose dashboards with wrapping stacks. Only the optional entry point loads React.
+
+Install the peers in the browser app and the environment that generates the prompt.
+
+```sh
+npm install @openuidev/react-ui@0.20.6 @openuidev/react-lang@1.3.1 react@19 react-dom@19 zod@4
+```
+
+In Vite, load the stylesheet for document-level popovers and pass its text into
+the shadow tree. With another bundler, use its equivalent raw CSS import.
+
+```js
+import '@openuidev/react-ui/index.css';
+import css from '@openuidev/react-ui/index.css?inline';
+import { bindAgentPanel } from '@pocketbase-mcp/chat-client/agent-panel';
+import { createOpenUI } from '@pocketbase-mcp/chat-client/openui';
+
+const binding = bindAgentPanel(element, controller, { client, openUI: createOpenUI({ css }) });
+// Call binding.unbind() when leaving the chat screen.
+```
+
+Generate instructions at build time with Node. Append the resulting text to
+the server's ChatConfig.System or the relevant TurnSetup.System. Use only
+for conversations whose clients can display OpenUI. Budget for the prompt
+(about 37 KB with the default examples) and regenerate it after library changes.
+
+```js
+import { openUIPrompt } from '@pocketbase-mcp/chat-client/openui';
+console.log(openUIPrompt());
+```
+
+The existing API streams and saves the program as assistant text. Start a
+response with `root = Stack(...)` and put each statement on its own line.
+A single openui or openui-lang fenced block also works. Other messages keep
+their standard renderers. Clients without the extension see the source.
+Unsubmitted form values are local to the mounted row.
+
+### Extend the library
+
+Share this file between the prompt generator and browser. Pass the same
+`library` to `openUIPrompt(library)` and `createOpenUI({ css, library })`.
+
+```js
+import { createElement } from 'react';
+import { z } from 'zod';
+import { defineComponent } from '@openuidev/react-lang';
+import { openuiLibrary } from '@openuidev/react-ui/genui-lib';
+
+const StatusBadge = defineComponent({
+  name: 'StatusBadge',
+  description: 'Display a record status inside a Stack.',
+  props: z.object({ status: z.enum(['New', 'Ready', 'Closed']) }),
+  component: ({ props }) => createElement('strong', null, props.status),
+});
+export const library = openuiLibrary.extend({ components: { add: [StatusBadge] } });
+```
+
+For example, `root = Stack([StatusBadge("Ready")])` uses the new component.
+For a restricted parent, add the component with
+`{ component: StatusBadge, slots: ['Card.children'] }` in the add array.
+The SDK also supports `components.override` and `components.remove`.
+
+### Actions and data
+
+By default, @ToAssistant asks the user to review the message, context and
+submitted form values before sending them as ordinary chat text. They become
+part of the conversation history. Never collect passwords or secrets. The
+adapter supplies no tool provider and ignores URL and custom actions.
+The model can use the server's existing chat tools under the usual policies.
+A submission cannot approve a proposal.
+
+For a custom review UI, supply `onAction(event, send)`. This **replaces**
+the default handler. Validate the event type and payload, show the user
+what will be sent, then call `send(text)`. Treat all model-controlled data
+as untrusted, including links and image sources. Restrict remote images
+with your app's CSP. Use `onError(errors)` for OpenUI diagnostics.
+
+For the optional DOM integration test in this checkout, run these commands from
+`frontend/client`. The core test suite still runs without dependencies.
+
+```sh
+npm install --no-save @openuidev/react-ui@0.20.6 @openuidev/react-lang@1.3.1 react@19 react-dom@19 zod@4 jsdom@26
+npm run test:openui
 ```
