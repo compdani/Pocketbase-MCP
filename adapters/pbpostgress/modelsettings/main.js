@@ -1,5 +1,5 @@
 app.routes.settingsPage(
-    { id: "pbmcp-models", label: "MCP Models", icon: "ri-robot-line", inExtensions: true },
+    { id: "pbmcp-models", label: "MCP Models", icon: "ri-robot-line" },
     renderModelSettings,
 );
 

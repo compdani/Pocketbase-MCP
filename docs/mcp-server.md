@@ -49,23 +49,24 @@ Two adapters implement that interface:
 | Adapter | Host | OAuth |
 |---|---|---|
 | `adapters/pocketbase` | PocketBase through the [compdani/PocketBase](https://github.com/compdani/PocketBase/releases/tag/v0.1.0) fork v0.1.0 (upstream v0.43.0, path `ganigeorgiev.com/pocketbase/pocketbase`) | Reuses the fork's own OAuth2 server (native mode) |
-| `adapters/pbpostgress` | The pb-postgress fork | Reuses the fork's own OAuth2 server (native mode) |
+| `adapters/pbpostgress` | The [pb-postgress](https://github.com/compdani/pb-postgress/releases/tag/v0.41.8) fork v0.41.8 (path `github.com/compdani/pb-postgress`) | Reuses the fork's own OAuth2 server (native mode) |
 
-Both adapters run on a fork, and an app picks it with a `replace` directive
-in its own `go.mod` (Go ignores a dependency's replaces):
+Both adapters run on a fork:
 
 - **PocketBase:** compdani/PocketBase keeps PocketBase's module path
   (`ganigeorgiev.com/pocketbase/pocketbase`, with
   `ganigeorgiev.com/pocketbase/dbx`), so app imports don't change:
   `replace ganigeorgiev.com/pocketbase/pocketbase => github.com/compdani/PocketBase v0.1.0`.
+  The app needs this line in its own `go.mod`, because Go ignores a
+  dependency's replaces.
   The adapter uses fork-only APIs (the OAuth2 server config, dashboard
   extensions), so it doesn't build against upstream PocketBase.
-- **pb-postgress** still declares the old path (`github.com/pocketbase/pocketbase`).
+- **pb-postgress** is its own module since v0.41.8. Apps import
+  `github.com/compdani/pb-postgress/...` directly, with
+  `ganigeorgiev.com/pocketbase/dbx`, and need no `replace`.
 
 Because the two paths differ, the repository's `go.work` can include both
-adapters and both examples. If pb-postgress moves to the new path it can't:
-one binary can't contain two implementations of the same module path, and the
-workspace would have to drop one of them.
+adapters and both examples.
 
 ## 3. Sign-in and OAuth
 
@@ -194,7 +195,12 @@ available on `_superusers`. See the fork's
 The issuer the adapter announces is
 `<base>/api/collections/<collection>/oauth2-server`, where `<base>` is the
 first one set of: `OAuthConfig.IssuerBaseURL`, the collection's sign-in app
-URL, the app's Application URL, the request's base URL.
+URL, the origin of the configured public URL (`OAuth.PublicBaseURL`,
+`PublicURL`), the origin of the request. The last two match how both forks
+build their issuer; the Application URL only supplies the `https` scheme when
+it names the request's host (a TLS-terminating proxy). Proxies must preserve
+the public `Host` and send `X-Forwarded-Proto: https`, or the fork also
+rejects the hosted sign-in form.
 
 ### Choosing the auth collection
 

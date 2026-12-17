@@ -36,10 +36,9 @@ Each adapter and example is its own Go module. The repository's `go.work`
 joins them for development; a host depends on the released modules (for
 example `go get github.com/compdani/pocketbase-mcp/adapters/pocketbase@v0.1.6`).
 See [operations.md](docs/operations.md#releasing). The two adapters can share
-the workspace because the two forks have different module paths (the
-PocketBase fork keeps `ganigeorgiev.com/pocketbase/pocketbase`, pb-postgress
-still declares `github.com/pocketbase/pocketbase`); if pb-postgress moves to
-the new path, they can't.
+the workspace because the two forks have different module paths: the
+PocketBase fork keeps `ganigeorgiev.com/pocketbase/pocketbase`, and
+pb-postgress has its own, `github.com/compdani/pb-postgress`.
 
 ## Quick start (PocketBase)
 

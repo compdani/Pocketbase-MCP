@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"github.com/compdani/pb-postgress/core"
 
 	pbmcp "github.com/compdani/pocketbase-mcp"
 )

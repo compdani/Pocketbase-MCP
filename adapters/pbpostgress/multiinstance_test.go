@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/apis"
-	"github.com/pocketbase/pocketbase/core"
+	"github.com/compdani/pb-postgress/apis"
+	"github.com/compdani/pb-postgress/core"
 )
 
 // Two fork instances (different apps) share one database, like
@@ -118,7 +118,7 @@ func TestMultiInstanceSharedDatabase(t *testing.T) {
 	// 4. Sign in on main; the token works on the secondary app's /mcp.
 	params.Set("identity", "multi@example.com")
 	params.Set("password", "multi-password-12345")
-	rec = serve(mainMux, "POST", "/api/collections/users/oauth2-server/authorize", params.Encode(), "application/x-www-form-urlencoded", "")
+	rec = serve(mainMux, "POST", issuer+"/authorize", params.Encode(), "application/x-www-form-urlencoded", "")
 	loc, _ := url.Parse(rec.Header().Get("Location"))
 	if loc == nil || loc.Query().Get("code") == "" {
 		t.Fatalf("sign-in on main %d %s", rec.Code, rec.Body.String())
@@ -162,6 +162,14 @@ func serve(mux http.Handler, method, path, body, ct, token string) *httptest.Res
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/authorize") {
+		// the hosted sign-in form only accepts same-origin posts
+		scheme := "http"
+		if req.TLS != nil {
+			scheme = "https"
+		}
+		req.Header.Set("Origin", scheme+"://"+req.Host)
 	}
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)

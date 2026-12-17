@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/apis"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/types"
+	"github.com/compdani/pb-postgress"
+	"github.com/compdani/pb-postgress/apis"
+	"github.com/compdani/pb-postgress/core"
+	"github.com/compdani/pb-postgress/tools/types"
 
 	pbmcp "github.com/compdani/pocketbase-mcp"
 )
@@ -590,5 +590,42 @@ func TestWriteTools(t *testing.T) {
 	}
 	if _, err := env.app.FindRecordById("deals", dealID); err == nil {
 		t.Fatal("record still exists after delete")
+	}
+}
+
+// A relation field can be hidden after the config was built. The fork leaves
+// that check to custom expand fetch funcs, so only superusers keep the expand.
+func TestExpandSkipsRelationHiddenAtRuntime(t *testing.T) {
+	env := newTestEnv(t)
+	expand := func(token string) any {
+		t.Helper()
+		sc, isErr, text := env.call(token, "fetch_inquiries", map[string]any{"id": env.inquiryID})
+		if isErr {
+			t.Fatal(text)
+		}
+		exp, _ := sc["record"].(map[string]any)["expand"].(map[string]any)
+		return exp["contact"]
+	}
+	if expand(env.adminToken) == nil {
+		t.Fatal("admin should get the expanded contact while the field is visible")
+	}
+	setHidden := func(hidden bool) {
+		t.Helper()
+		col, err := env.app.FindCollectionByNameOrId("inquiries")
+		if err != nil {
+			t.Fatal(err)
+		}
+		col.Fields.GetByName("contact").SetHidden(hidden)
+		if err := env.app.Save(col); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setHidden(true)
+	t.Cleanup(func() { setHidden(false) })
+	if got := expand(env.adminToken); got != nil {
+		t.Fatalf("hidden relation expanded for a non-superuser: %v", got)
+	}
+	if expand(env.superToken) == nil {
+		t.Fatal("superusers should still get the expand")
 	}
 }

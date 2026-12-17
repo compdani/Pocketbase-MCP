@@ -19,12 +19,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/hook"
-	"github.com/pocketbase/pocketbase/tools/router"
-	"github.com/pocketbase/pocketbase/tools/search"
-	"github.com/pocketbase/pocketbase/tools/types"
+	"ganigeorgiev.com/pocketbase/dbx"
+	"github.com/compdani/pb-postgress/core"
+	"github.com/compdani/pb-postgress/tools/hook"
+	"github.com/compdani/pb-postgress/tools/router"
+	"github.com/compdani/pb-postgress/tools/search"
+	"github.com/compdani/pb-postgress/tools/types"
 
 	pbmcp "github.com/compdani/pocketbase-mcp"
 )
@@ -797,13 +797,22 @@ func (a *Adapter) Fetch(_ context.Context, p pbmcp.Principal, cfg *pbmcp.Collect
 func (a *Adapter) accessCheckedExpandFetch(info *core.RequestInfo) core.ExpandFetchFunc {
 	expandInfo := *info
 	expandInfo.Context = core.RequestInfoContextExpand
-	return func(relCollection *core.Collection, relIds []string) ([]*core.Record, error) {
-		return a.app.FindRecordsByIds(relCollection.Id, relIds, func(q *dbx.SelectQuery) error {
+	return func(relField *core.RelationField, relIds []string) ([]*core.Record, error) {
+		relCollection, err := a.app.FindCachedCollectionByNameOrId(relField.CollectionId)
+		if err != nil {
+			return nil, err
+		}
+		return a.app.FindRecordsByIds(relCollection, relIds, func(q *dbx.SelectQuery) error {
 			if !a.collectionVisible(relCollection) {
 				return fmt.Errorf("only superusers can view %q records", relCollection.Name)
 			}
 			if expandInfo.HasSuperuserAuth() {
 				return nil
+			}
+			// The fork leaves this check to custom fetch funcs. Startup refuses a
+			// hidden expand, but a field can be hidden after the config is built.
+			if relField.Hidden {
+				return fmt.Errorf("only superusers can expand hidden field %q", relField.Name)
 			}
 			if relCollection.ViewRule == nil {
 				return fmt.Errorf("only superusers can view %q records", relCollection.Name)

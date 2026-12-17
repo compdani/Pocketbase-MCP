@@ -43,10 +43,10 @@ type OAuthConfig struct {
 	PublicBaseURL string
 	// ExternalIssuer is required in external mode.
 	ExternalIssuer string
-	// IssuerBaseURL overrides, in native (pb-postgress) mode, the base URL of
+	// IssuerBaseURL overrides, in native mode, the base URL of
 	// the app that hosts the sign-in (eg. "https://pocket.example.com").
 	// Empty uses the collection's OAuth2 server "sign-in app URL" setting,
-	// then this app's Application URL.
+	// then the public base URL, then the origin of the request.
 	IssuerBaseURL string
 	// TokenDuration, when >0, issues non-refreshable static auth tokens with
 	// this lifetime from the module token endpoint. Zero uses the collection's

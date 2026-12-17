@@ -17,9 +17,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/apis"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/security"
+	"github.com/compdani/pb-postgress/apis"
+	"github.com/compdani/pb-postgress/core"
+	"github.com/compdani/pb-postgress/tools/security"
 
 	pbmcp "github.com/compdani/pocketbase-mcp"
 	"github.com/compdani/pocketbase-mcp/chat"

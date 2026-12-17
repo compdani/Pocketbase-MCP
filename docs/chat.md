@@ -536,9 +536,9 @@ one model with `{model}`, and `send()` checks the model it sends to.
 
 ### Managing providers
 
-On the pb-postgress fork, superusers can open **MCP Models** from the top
-**Extensions** menu or from **Settings → Extensions** to manage providers,
-model lists, and defaults. In the fork example, start with
+On the pb-postgress fork, superusers can open **MCP Models** under
+**Settings → Extensions** to manage providers, model lists, and defaults. (Up
+to v0.3.0 it was also in the top bar's **Extensions** menu.) In the fork example, start with
 `MCP_CHAT_MANAGE=true` or set `MCP_CHAT_PROVIDERS_FILE` to seed the catalog on
 first boot. To store API keys or ChatGPT credentials, set `PB_ENCRYPTION_KEY`
 and pass `--encryptionEnv PB_ENCRYPTION_KEY` when starting the example.
@@ -550,9 +550,9 @@ The adapter and the host app use the [fork version pinned for dashboard
 extensions](operations.md#pinned-versions).
 
 On PocketBase (the compdani/PocketBase fork the adapter requires), the page is
-optional too and lives only in the Settings sidebar: **Settings → Extensions →
-MCP Models**, at `/_/#/settings/extensions/pbmcp-models`. It is not added to
-the top bar. Register it the same way:
+optional too and in the same place: **Settings → Extensions →
+MCP Models**, at `/_/#/settings/extensions/pbmcp-models`. Register it
+the same way:
 
 ```go
 app.OnServe().BindFunc(func(se *core.ServeEvent) error {

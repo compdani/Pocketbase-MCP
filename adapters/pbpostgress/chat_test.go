@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pocketbase/pocketbase/apis"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/security"
-	"github.com/pocketbase/pocketbase/tools/types"
+	"github.com/compdani/pb-postgress/apis"
+	"github.com/compdani/pb-postgress/core"
+	"github.com/compdani/pb-postgress/tools/security"
+	"github.com/compdani/pb-postgress/tools/types"
 
 	pbmcp "github.com/compdani/pocketbase-mcp"
 	"github.com/compdani/pocketbase-mcp/chat"
@@ -69,6 +69,8 @@ type forkChatEnvOptions struct {
 	// noEnable leaves chat off, to prove the default is "not mounted, nothing
 	// provisioned".
 	noEnable bool
+	// enable replaces the default EnableChat call (and leaves store unset).
+	enable func(env *forkChatEnv) error
 	// steps builds the scripted provider steps once the fixture ids exist.
 	steps func(env *forkChatEnv) []scripted.Step
 }
@@ -207,7 +209,12 @@ func newForkChatEnv(t *testing.T, opts forkChatEnvOptions) *forkChatEnv {
 	}
 	env.srv = srv
 
-	if !opts.noEnable {
+	if opts.enable != nil {
+		if err := opts.enable(env); err != nil {
+			t.Fatalf("enable: %v", err)
+		}
+		t.Cleanup(func() { _ = app.OnTerminate().Trigger(&core.TerminateEvent{App: app}) })
+	} else if !opts.noEnable {
 		var steps []scripted.Step
 		if opts.steps != nil {
 			steps = opts.steps(env)

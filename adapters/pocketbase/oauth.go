@@ -3,6 +3,7 @@ package pocketbase
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -81,10 +82,7 @@ func (a *Adapter) registerOAuthRoutes(r *router.Router[*core.RequestEvent]) erro
 					}
 				}
 				if nativeBase == "" {
-					nativeBase = strings.TrimRight(a.app.Settings().Meta.AppURL, "/")
-				}
-				if nativeBase == "" {
-					nativeBase = strings.TrimRight(base, "/")
+					nativeBase = nativeIssuerBase(e, a.cfg.PublicBase())
 				}
 				issuer = nativeBase + "/api/collections/" + a.plan.Collection + "/oauth2-server"
 			} else {
@@ -96,4 +94,42 @@ func (a *Adapter) registerOAuthRoutes(r *router.Router[*core.RequestEvent]) erro
 	r.GET("/.well-known/oauth-protected-resource", handler)
 	r.GET(pbmcp.ProtectedResourcePath(a.plan.Mount), handler)
 	return nil
+}
+
+// nativeIssuerBase returns the issuer origin of a collection without a sign-in
+// app URL. It follows the fork's own rule (the public origin of the request,
+// not the Application URL), because clients reject an authorization server
+// whose metadata names another issuer. A configured public base wins.
+func nativeIssuerBase(e *core.RequestEvent, publicBase string) string {
+	if origin := urlOrigin(publicBase); origin != "" {
+		return origin
+	}
+	secure := urlOrigin("https://" + e.Request.Host)
+	if e.IsTLS() {
+		return secure
+	}
+	// behind a TLS-terminating proxy the scheme comes from the Application URL
+	// (when it names this host) or from X-Forwarded-Proto
+	if secure != "" && urlOrigin(e.App.Settings().Meta.AppURL) == secure {
+		return secure
+	}
+	proto, _, _ := strings.Cut(e.Request.Header.Get("X-Forwarded-Proto"), ",")
+	if strings.EqualFold(strings.TrimSpace(proto), "https") {
+		return secure
+	}
+	return urlOrigin("http://" + e.Request.Host)
+}
+
+// urlOrigin returns the lowercase origin of an http(s) URL without a default
+// port, or "".
+func urlOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	host := strings.ToLower(u.Host)
+	if port := u.Port(); (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+		host = strings.TrimSuffix(host, ":"+port)
+	}
+	return u.Scheme + "://" + host
 }

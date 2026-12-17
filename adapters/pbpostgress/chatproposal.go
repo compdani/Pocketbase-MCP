@@ -27,8 +27,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/dbx"
+	"github.com/compdani/pb-postgress/core"
 
 	"github.com/compdani/pocketbase-mcp/chat"
 )
@@ -170,7 +170,7 @@ func (s *ChatStore) CreateProposal(ctx context.Context, owner chat.OwnerKey, p c
 		if err := chatProposalFrom(rec).Validate(); err != nil {
 			return err
 		}
-		if err := tx.SaveWithContext(ctx, rec); err != nil {
+		if err := tx.WithContext(ctx).Save(rec); err != nil {
 			if chatUniqueViolation(err) {
 				return chat.ErrConflict
 			}
@@ -295,7 +295,7 @@ func (s *ChatStore) TransitionProposal(ctx context.Context, owner chat.OwnerKey,
 		if u.Decided {
 			rec.Set(chatFieldDecidedAt, ts)
 		}
-		if err := tx.SaveWithContext(ctx, rec); err != nil {
+		if err := tx.WithContext(ctx).Save(rec); err != nil {
 			return err
 		}
 		out = chatProposalFrom(rec)
@@ -337,7 +337,7 @@ func (s *ChatStore) ReviseProposal(ctx context.Context, owner chat.OwnerKey, id 
 		}
 		rec.Set(chatFieldRevision, revision+1)
 		rec.Set(chatFieldUpdatedAt, chatNow())
-		if err := tx.SaveWithContext(ctx, rec); err != nil {
+		if err := tx.WithContext(ctx).Save(rec); err != nil {
 			return err
 		}
 		out = chatProposalFrom(rec)

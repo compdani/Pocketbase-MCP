@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/filesystem"
-	"github.com/pocketbase/pocketbase/tools/types"
+	"github.com/compdani/pb-postgress"
+	"github.com/compdani/pb-postgress/core"
+	"github.com/compdani/pb-postgress/tools/filesystem"
+	"github.com/compdani/pb-postgress/tools/types"
 
 	pbmcp "github.com/compdani/pocketbase-mcp"
 	pb "github.com/compdani/pocketbase-mcp/adapters/pbpostgress"

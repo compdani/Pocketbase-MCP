@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 
+	"github.com/compdani/pb-postgress/core"
 	pbmcp "github.com/compdani/pocketbase-mcp"
 	"github.com/compdani/pocketbase-mcp/chat"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // Caller is the signed-in PocketBase user behind one custom tool call.

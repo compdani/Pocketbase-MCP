@@ -5,25 +5,24 @@ Deploying and running the module. How it works is in
 
 ## Pinned versions
 
-Updated 2026-12-15.
+Updated 2026-12-17.
 
 | Item | Pin |
 |---|---|
 | Root module | `github.com/compdani/pocketbase-mcp`, standard library only, `go 1.26` |
 | PocketBase | The [compdani/PocketBase](https://github.com/compdani/PocketBase/releases/tag/v0.1.0) fork `v0.1.0` (upstream `v0.43.0`), through `replace ganigeorgiev.com/pocketbase/pocketbase => github.com/compdani/PocketBase v0.1.0`, with `ganigeorgiev.com/pocketbase/dbx v1.14.0`. Required by `adapters/pocketbase` and `examples/stock`. `auth/stockoauth` still builds against upstream `v0.41.1`. |
-| Fork | `github.com/compdani/pb-postgress v0.41.8-0.20261203144255-59caac38517e`, including the dashboard extension page hooks. PostgreSQL only. |
+| Fork | [`github.com/compdani/pb-postgress v0.41.8`](https://github.com/compdani/pb-postgress/releases/tag/v0.41.8), required directly (its own module path, no `replace`), with `ganigeorgiev.com/pocketbase/dbx v1.14.0`. Includes the dashboard extension page hooks. PostgreSQL only. |
 | Go toolchain | `go1.26.5`. Modules that depend on PocketBase (adapters, `auth/stockoauth`, examples) declare `go 1.27` and switch to `go1.27.0` automatically. |
 | Databases tested | SQLite (PocketBase fork), PostgreSQL 14 (pb-postgress). pb-postgress no longer supports MySQL. |
 
-Each adapter and example picks its fork with a `replace` in its own `go.mod`,
-and a host app needs the same `replace` in its `go.mod`: Go never applies a
-dependency's replaces. The repository's `go.work` includes both adapters and
-both examples; that works because the two forks have different module paths.
-If pb-postgress moves to `ganigeorgiev.com/pocketbase/pocketbase`, the
-workspace must drop one of them.
+The PocketBase fork is picked with a `replace`, and a host app needs the same
+`replace` in its own `go.mod`: Go never applies a dependency's replaces.
+pb-postgress is an ordinary requirement. The repository's `go.work` includes
+both adapters and both examples; that works because the two forks have
+different module paths.
 
 To try unmerged fork changes, point the fork modules at a local checkout for
-the time being (`go mod edit -replace github.com/pocketbase/pocketbase=../path/to/pb-postgress`)
+the time being (`go mod edit -replace github.com/compdani/pb-postgress=../path/to/pb-postgress`)
 and don't commit that change.
 
 ## Deployment checklist (pb-postgress)
@@ -190,16 +189,16 @@ The root module and the submodules (`auth/stockoauth`, `adapters/pocketbase`,
    `replace` for this repo goes in a submodule's `go.mod`: Go ignores a
    dependency's replaces, so another module would fail to build.
 2. Run the tests above, then commit.
-3. `sh scripts/release-tags.sh v0.3.0` checks the requires and creates the tags
-   `v0.3.0`, `auth/stockoauth/v0.3.0`, `adapters/pocketbase/v0.3.0` and
-   `adapters/pbpostgress/v0.3.0` on that commit. It prints the push command.
+3. `sh scripts/release-tags.sh v0.3.1` checks the requires and creates the tags
+   `v0.3.1`, `auth/stockoauth/v0.3.1`, `adapters/pocketbase/v0.3.1` and
+   `adapters/pbpostgress/v0.3.1` on that commit. It prints the push command.
    Stop if the script fails; no release tags have been created. Chain the
    script and pushes with `&&` so a failed check also stops the pushes:
 
    ```sh
-   sh scripts/release-tags.sh v0.3.0 &&
+   sh scripts/release-tags.sh v0.3.1 &&
      git push origin master &&
-     git push origin v0.3.0 auth/stockoauth/v0.3.0 adapters/pocketbase/v0.3.0 adapters/pbpostgress/v0.3.0
+     git push origin v0.3.1 auth/stockoauth/v0.3.1 adapters/pocketbase/v0.3.1 adapters/pbpostgress/v0.3.1
    ```
 4. After pushing, `GOWORK=off go mod tidy` in each submodule records the
    root's checksum in its `go.sum` (a follow-up commit).
@@ -254,12 +253,38 @@ provider catalog by itself (a host-owned catalog, without the admin routes).
 A host that passed it together with a single `Provider` or a custom runner,
 where it used to be ignored, now fails at startup: drop one of the two.
 
-A host then needs only `go get
-github.com/compdani/pocketbase-mcp/adapters/pocketbase@v0.1.6` plus the
-adapter's fork `replace` in its own `go.mod`, because a replace is not
-inherited: `replace ganigeorgiev.com/pocketbase/pocketbase =>
-github.com/compdani/PocketBase v0.1.0` for `adapters/pocketbase`, and the
-pb-postgress pin above for `adapters/pbpostgress`.
+A host then needs only `go get` of its adapter (for example
+`github.com/compdani/pocketbase-mcp/adapters/pbpostgress`). A host of
+`adapters/pocketbase` also needs the fork's `replace` in its own `go.mod`,
+because a replace is not inherited: `replace
+ganigeorgiev.com/pocketbase/pocketbase => github.com/compdani/PocketBase v0.1.0`.
+
+## Moving a pb-postgress app to fork v0.41.8
+
+From v0.3.1, `adapters/pbpostgress` requires pb-postgress v0.41.8, which
+changed its module path. Upgrade the adapter and the app together: an app that
+still imports the old path ends up with two copies of the fork.
+
+1. **Change the imports** in all Go files, including generated migrations:
+   `github.com/pocketbase/pocketbase` → `github.com/compdani/pb-postgress`,
+   `github.com/pocketbase/dbx` → `ganigeorgiev.com/pocketbase/dbx`. Update any
+   `-X github.com/pocketbase/pocketbase.Version` build flag too.
+2. **Update `go.mod`:** drop the `github.com/pocketbase/pocketbase` require and
+   replace, `go get github.com/compdani/pb-postgress@v0.41.8`, then
+   `go mod tidy`.
+3. **Fix the API changes** in the app's own code:
+   `app.SaveWithContext(ctx, m)` becomes `app.WithContext(ctx).Save(m)`
+   (likewise `Delete`, `Validate`, backups), and hook events lose `Context`
+   (use `e.App.Context()`). Custom expand fetch funcs receive the relation
+   field instead of the collection and must refuse `relField.Hidden` for
+   non-superusers themselves. The fork's
+   [migration notes](https://github.com/compdani/pb-postgress/blob/v0.41.8/docs/backports/v0.43.md#migrating-code-built-on-pgbase)
+   have the full table.
+4. **Check the proxy and the sign-in app URL.** Hosted sign-in forms now need a
+   matching `Origin`, so the proxy must preserve `Host` and send
+   `X-Forwarded-Proto: https`. The issuer no longer falls back to the
+   Application URL: apps that share a database and sign in on one main app
+   must set **Sign-in app URL**.
 
 ## Moving the PocketBase adapter to the compdani/PocketBase fork
 

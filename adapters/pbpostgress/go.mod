@@ -3,9 +3,9 @@ module github.com/compdani/pocketbase-mcp/adapters/pbpostgress
 go 1.27.0
 
 require (
-	github.com/compdani/pocketbase-mcp v0.3.0
-	github.com/pocketbase/dbx v1.12.0
-	github.com/pocketbase/pocketbase v0.0.0
+	ganigeorgiev.com/pocketbase/dbx v1.14.0
+	github.com/compdani/pb-postgress v0.41.8
+	github.com/compdani/pocketbase-mcp v0.3.1
 )
 
 require (
@@ -42,7 +42,7 @@ require (
 	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/tinylib/msgp v1.6.4 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/image v0.48.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
@@ -54,5 +54,3 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 	modernc.org/sqlite v1.62.0 // indirect
 )
-
-replace github.com/pocketbase/pocketbase => github.com/compdani/pb-postgress v0.41.8-0.20261203144255-59caac38517e

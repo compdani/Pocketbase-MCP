@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/apis"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/dbx"
+	"github.com/compdani/pb-postgress"
+	"github.com/compdani/pb-postgress/apis"
+	"github.com/compdani/pb-postgress/core"
 
 	pbmcp "github.com/compdani/pocketbase-mcp"
 )
@@ -286,6 +286,10 @@ func TestNativeDiscoveryRegistrationPKCE(t *testing.T) {
 		}
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/authorize") {
+			// the hosted sign-in form only accepts same-origin posts
+			req.Header.Set("Origin", "http://"+req.Host)
 		}
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)

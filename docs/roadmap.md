@@ -74,6 +74,14 @@ migrations.
   Still to do: try a real ChatGPT and Claude Code connection against the
   fork's OAuth2 server, and the settings page in a real browser.
 
+- **pb-postgress v0.41.8** (released in v0.3.1): `adapters/pbpostgress` and the fork
+  example import the fork by its own module path, without a `replace`. Both
+  adapters advertise the same OAuth issuer as their fork when no sign-in app
+  URL is set (v0.3.0 announced the Application URL, `http://localhost:8090` by
+  default). The
+  **MCP Models** page is now under Settings only there too. See
+  [operations.md](operations.md#moving-a-pb-postgress-app-to-fork-v0418).
+
 - **Chat v1.5: tool discovery and tool hints** (released in backend v0.3.0,
   chat client v0.1.10, Swift package v0.1.1): `RunnerConfig.ToolDiscovery` offers a
   large tool surface progressively (pinned, suggested, recently used and
