@@ -5,8 +5,8 @@ import { BuiltinActionType, Renderer } from '@openuidev/react-lang';
 import { openuiLibrary, openuiPromptOptions } from '@openuidev/react-ui/genui-lib';
 import { openUIPrompt as generatePrompt } from './openui-prompt.mjs';
 
-export function openUIPrompt(library = openuiLibrary) {
-  return generatePrompt(library, openuiPromptOptions);
+export function openUIPrompt(library = openuiLibrary, options) {
+  return generatePrompt(library, openuiPromptOptions, options);
 }
 
 function program(entry) {
