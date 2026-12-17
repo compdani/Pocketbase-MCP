@@ -214,6 +214,10 @@ func enableChat(srv *pb.Server, allowWrites bool) error {
 		return fmt.Errorf("MCP_CHAT_AUTO_APPROVE and MCP_CHAT_ARG_EDITS require MCP_CHAT_PROPOSALS=true")
 	}
 	system := os.Getenv("MCP_CHAT_SYSTEM")
+	ui, err := chat.LoadOpenUI(os.Getenv("MCP_CHAT_OPENUI_SPEC"))
+	if err != nil {
+		return err
+	}
 	contextWindow, err := chatContextWindow()
 	if err != nil {
 		return err
@@ -244,7 +248,7 @@ func enableChat(srv *pb.Server, allowWrites bool) error {
 		if err := srv.EnableChat(pb.ChatConfig{
 			TitleModel:      os.Getenv("MCP_CHAT_TITLE_MODEL"),
 			CompactionModel: os.Getenv("MCP_CHAT_COMPACT_MODEL"),
-			RunnerConfig:    chat.RunnerConfig{ContextWindow: contextWindow},
+			RunnerConfig:    chat.RunnerConfig{ContextWindow: contextWindow, OpenUI: ui},
 			Options:         opts,
 			ManageProviders: true,
 			Providers:       providers,
@@ -290,7 +294,7 @@ func enableChat(srv *pb.Server, allowWrites bool) error {
 	if err := srv.EnableChat(pb.ChatConfig{
 		TitleModel:      os.Getenv("MCP_CHAT_TITLE_MODEL"),
 		CompactionModel: os.Getenv("MCP_CHAT_COMPACT_MODEL"),
-		RunnerConfig:    chat.RunnerConfig{ContextWindow: contextWindow},
+		RunnerConfig:    chat.RunnerConfig{ContextWindow: contextWindow, OpenUI: ui},
 		Options:         opts,
 		Provider:        prov,
 		Model:           model,

@@ -7,12 +7,13 @@ runs in browsers and in Node 22 using only standard web APIs.
 ## Install
 
 ```sh
-npm install https://codeload.github.com/compdani/pocketbase-mcp-chat-client/tar.gz/refs/tags/v0.2.0
+npm install https://codeload.github.com/compdani/pocketbase-mcp-chat-client/tar.gz/refs/tags/v0.3.0
 ```
 
-Chat client v0.2.0 works with PocketBase MCP backend v0.1.8 and later. Tool
+Chat client v0.3.0 works with PocketBase MCP backend v0.1.8 and later. Tool
 hints and `listTools` need backend v0.3.0 with `ToolHints` on; against an
-older server they are simply not sent.
+older server they are simply not sent. On-demand OpenUI discovery requires
+backend v0.3.3 or later. Standalone prompts still work on earlier servers.
 
 ## Usage
 
@@ -613,14 +614,31 @@ const binding = bindAgentPanel(element, controller, { client, openUI: createOpen
 // Call binding.unbind() when leaving the chat screen.
 ```
 
-Generate instructions at build time with Node. Append the resulting text to
-the server's ChatConfig.System or the relevant TurnSetup.System. Use only
-for conversations whose clients can display OpenUI. Budget for the prompt
-(about 37 KB with the default examples) and regenerate it after library changes.
+For tool-capable models, export the renderer spec at build time and load it
+once in the PocketBase MCP server. This keeps the catalog out of ordinary
+Agent page turns. Remove any previously generated OpenUI text from your
+system prompt. Retain the rest of the application's instructions.
+
+```js
+import { openuiLibrary } from '@openuidev/react-ui/genui-lib';
+console.log(JSON.stringify(openuiLibrary.toSpec())); // redirect to openui.json
+```
+
+Pass the file to `chat.LoadOpenUI` and set `RunnerConfig.OpenUI` on the
+server, or set `TurnSetup.OpenUI` only for compatible pages. The runner
+preloads common visual layouts and offers `find_ui` to load additional
+signatures for one turn. Allow this name in any per-turn tool filter.
+The Vue catalog adds about 1.1 KB on a plain turn including the lookup tool.
+Re-export the spec when the library changes.
+
+For a host that only accepts a system string, use the compact standalone
+prompt (about 11 KB with the Vue catalog). It includes all signatures and
+expects OpenUI on every reply. The full SDK prompt is still available.
 
 ```js
 import { openUIPrompt } from '@pocketbase-mcp/chat-client/openui';
 console.log(openUIPrompt());
+// Or openUIPrompt(library, { mode: 'full' }) for SDK examples and rules.
 ```
 
 The existing API streams and saves the program as assistant text. Start a
@@ -631,8 +649,8 @@ Unsubmitted form values are local to the mounted row.
 
 ### Extend the library
 
-Share this file between the prompt generator and browser. Pass the same
-`library` to `openUIPrompt(library)` and `createOpenUI({ css, library })`.
+Share this file between the spec exporter and browser. Use the same library
+for `library.toSpec()` and `createOpenUI({ css, library })`.
 
 ```js
 import { createElement } from 'react';

@@ -219,6 +219,10 @@ type RunnerConfig struct {
 	// Nil offers every tool, as before. TurnSetup.ToolDiscovery can turn it
 	// off or on for one turn.
 	ToolDiscovery *ToolDiscoveryConfig
+
+	// OpenUI enables on-demand component discovery for every turn. For
+	// mixed clients set TurnSetup.OpenUI only for compatible screens instead.
+	OpenUI *OpenUICatalog
 }
 
 // Runner executes turns against a provider and a tool executor.
@@ -1504,6 +1508,12 @@ func (r *Runner) buildRequest(ctx context.Context, j *turnJob) (provider.Request
 		}
 	}
 	system := j.settings.system
+	if ui := j.settings.ui; ui != nil {
+		if system != "" {
+			system += "\n\n"
+		}
+		system += ui.instructions()
+	}
 	if surface := surfaceOf(j.tools); surface != nil {
 		if note := surface.suggestionNote(); note != "" {
 			if system != "" {

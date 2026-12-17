@@ -37,7 +37,15 @@ const KPI = defineComponent({
   component: ({ props }) => createElement('strong', null, props.value),
 });
 const library = openuiLibrary.extend({ components: { add: [KPI] } });
-assert.match(openUIPrompt(library), /KPI\(value: string\)/);
+const compact = openUIPrompt(library);
+const full = openUIPrompt(library, { mode: 'full' });
+assert.match(compact, /KPI\(value: string\)/);
+assert.ok(compact.length < full.length / 2);
+for (const name of Object.keys(library.toSpec().components)) {
+  assert.ok(compact.includes('\n' + name + '('), name);
+}
+assert.match(full, /## Examples/);
+assert.throws(() => openUIPrompt(library, { mode: 'unknown' }), TypeError);
 const { bindAgentPanel } = await import('../agent-panel.mjs');
 let render, sent;
 

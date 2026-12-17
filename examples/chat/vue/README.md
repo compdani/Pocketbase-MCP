@@ -109,11 +109,22 @@ as a message. The examples use sample data. The hotel cards open the
 trip form through a follow-up message. Review the form values before
 sending. The demo acknowledges receipt without making a booking.
 
-For a real model, run `export MCP_CHAT_SYSTEM="$(node prompt.mjs)"` here
-before starting the stock or fork server from the same shell. Include your
-own application instructions if you already set MCP_CHAT_SYSTEM. The prompt
-and browser both use [the extended library](src/library.js), including its
-custom KPI component. Set VITE_OPENUI=true at build time for production.
+For a tool-capable model, run these commands here before starting the
+stock or fork server from the same shell.
+
+```sh
+node prompt.mjs --spec > /tmp/chat-openui.json
+export MCP_CHAT_OPENUI_SPEC=/tmp/chat-openui.json
+```
+
+Remove the old OpenUI prompt from MCP_CHAT_SYSTEM and retain your own
+instructions. The runner loads component signatures on demand from
+[the extended library](src/library.js), including KPI. See
+[component discovery](../../../docs/chat.md#14-openui-component-discovery).
+For a model without tools, use `node prompt.mjs` for a compact standalone
+system prompt or `node prompt.mjs --full` for the SDK examples instead.
+
+Set VITE_OPENUI=true at build time for production.
 See [the client guide](../../../frontend/client/README.md#optional-openui-responses)
 for actions, component registration and rendering in other browser hosts.
 

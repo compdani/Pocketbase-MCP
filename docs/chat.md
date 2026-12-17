@@ -24,6 +24,7 @@ it.
 11. [Context window and summaries](#11-context-window-and-summaries)
 12. [Importing history](#12-importing-history)
 13. [Tool discovery and tool hints](#13-tool-discovery-and-tool-hints)
+14. [OpenUI component discovery](#14-openui-component-discovery)
 
 ## 1. Turning it on
 
@@ -979,3 +980,56 @@ and lists tools with `client.listTools({q, limit})`. `ChatController` takes a
 {toolHints})` overrides it; both are sent only to a server that reports
 `features.toolHints`. The Swift package has the same: `ChatToolHints`,
 `ChatClient.listTools(query:limit:)` and `ChatController(toolHints:)`.
+
+## 14. OpenUI component discovery
+
+For Agent pages with tool-capable models, keep the component catalog on
+the server. Remove the generated OpenUI text from `System` (including any
+copy in a Setup hook or persisted page instructions). Keep your application
+instructions. Rendering and the chat protocol stay the same.
+
+Export the trusted spec at build time, from the monorepo root. Choose the
+command matching the library installed on the page.
+
+```sh
+node examples/chat/vue/prompt.mjs --spec > openui.json
+# Alternatively, for the native library
+swift run --package-path frontend/swift ChatOpenUISpec > openui.json
+```
+
+For a custom library, serialize `library.toSpec()` in JS or
+`library.specJSON` in Swift. Regenerate when components change. Load the file
+once at startup. In the stock and fork examples set `MCP_CHAT_OPENUI_SPEC`
+to its absolute path. In a host using either adapter:
+
+```go
+ui, err := chat.LoadOpenUI("openui.json")
+if err != nil {
+    return err
+}
+cfg.RunnerConfig.OpenUI = ui // cfg is the adapter's ChatConfig
+```
+
+For a mixed deployment, leave RunnerConfig.OpenUI nil and set
+`TurnSetup.OpenUI = ui` in the existing Setup hook only on compatible pages.
+`chat.ParseOpenUI` accepts embedded JSON bytes. Never take a spec or file
+path from client context. Component signatures become model instructions.
+
+A typical prose turn includes the root and TextContent signatures plus
+one read-only lookup tool, `find_ui`. With the Vue example that's about
+1.1 KB (roughly 336 tokens by the runner's estimate, including the tool).
+A dashboard request starts around 2.3 KB. Estimates exclude your other tools,
+history, application prompt and provider-specific formatting.
+
+- Plain replies use Markdown. Explicit chart, dashboard, table, form or
+  card requests preload a small set of matching signatures.
+- The model can look up at most ten component names per call or search
+  descriptions with the same lexical ranker used by tool discovery.
+  Signatures accumulate in the system prompt for this turn. The stored
+  tool result records names, so later turns don't replay the signatures.
+- A lookup consumes a model step. Leave room in MaxSteps. This works with
+  or without ToolDiscovery. If TurnSetup.Tools filters tools, allow
+  `chat.FindUIName` on OpenUI pages. The name is reserved there.
+- For models without tools, generate a standalone prompt instead with
+  `node examples/chat/vue/prompt.mjs [spec.json]`. Add `--full` before the
+  file for the SDK examples and longer guidance. Use one mode at a time.

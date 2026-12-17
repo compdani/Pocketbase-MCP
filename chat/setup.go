@@ -115,6 +115,10 @@ type TurnSetup struct {
 	// (true, with RunnerConfig.ToolDiscovery or the defaults) for this turn.
 	// Nil keeps the runner's setting.
 	ToolDiscovery *bool
+
+	// OpenUI selects the trusted component library for this turn.
+	// Nil inherits RunnerConfig.OpenUI.
+	OpenUI *OpenUICatalog
 	// SuggestTools names tools the host suggests for this turn, typically
 	// from the screen the context names. They are loaded first when
 	// discovery is on and named to the model either way. Like Tools it can't
@@ -176,6 +180,7 @@ type turnSettings struct {
 	tools              func(name string) bool
 	// discovery is the turn's disclosure config, nil when it is off.
 	discovery *ToolDiscoveryConfig
+	ui        *openUITurn
 	// suggest are the host's then the browser's suggested tool names;
 	// topics are the browser's search topics.
 	suggest []string
@@ -215,6 +220,19 @@ func (r *Runner) settingsFor(ctx context.Context, in TurnInput) (turnSettings, e
 			s.discovery = nil
 		case s.discovery == nil:
 			s.discovery = &ToolDiscoveryConfig{}
+		}
+	}
+	catalog := setup.OpenUI
+	if catalog == nil {
+		catalog = r.cfg.OpenUI
+	}
+	if catalog != nil && (s.tools == nil || s.tools(FindUIName)) {
+		s.ui = &openUITurn{catalog: catalog}
+		s.ui.preload(in.Text)
+		if s.discovery != nil {
+			cfg := *s.discovery
+			cfg.Pinned = append([]string{FindUIName}, cfg.Pinned...)
+			s.discovery = &cfg
 		}
 	}
 	hints := in.ToolHints
@@ -260,6 +278,10 @@ func (r *Runner) settingsFor(ctx context.Context, in TurnInput) (turnSettings, e
 // hook's filter, then wrapped in the tool surface when discovery or
 // suggestions need it.
 func (r *Runner) turnTools(exec ToolExecutor, owner OwnerKey, conversationID, text string, s turnSettings) ToolExecutor {
+	if s.ui != nil {
+		s.ui.inner = exec
+		exec = s.ui
+	}
 	exec = filterTools(exec, s.tools)
 	if exec == nil || (s.discovery == nil && len(s.suggest) == 0) {
 		return exec

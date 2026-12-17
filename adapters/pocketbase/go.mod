@@ -5,7 +5,7 @@ go 1.27
 require (
 	ganigeorgiev.com/pocketbase/dbx v1.14.0
 	ganigeorgiev.com/pocketbase/pocketbase v0.43.0
-	github.com/compdani/pocketbase-mcp v0.3.2
+	github.com/compdani/pocketbase-mcp v0.3.3
 )
 
 require (

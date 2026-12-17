@@ -143,18 +143,21 @@ URLs. Use trusted image sources. Password entry is disabled.
 
 Try `openui dashboard`, `openui charts`, `openui cards` and `openui form`
 against the stock offline provider. For real providers use the browser
-example's shared prompt or generate one from the Swift spec. From the
+example's shared catalog or export the Swift spec. From the
 monorepo root with the Vue example dependencies installed:
 
 ```sh
 swift run --package-path frontend/swift ChatOpenUISpec > /tmp/chat-openui.json
-export MCP_CHAT_SYSTEM="$(node examples/chat/vue/prompt.mjs /tmp/chat-openui.json)"
+export MCP_CHAT_OPENUI_SPEC=/tmp/chat-openui.json
 OPENUI_SWIFT_SPEC=/tmp/chat-openui.json node --test examples/chat/vue/openui.test.mjs
 ```
 
-The stock and fork examples read MCP_CHAT_SYSTEM at startup. In your own
-server, append these instructions to ChatConfig.System or TurnSetup.System
-for compatible clients. For the SDK's alternative Col-rooted catalog use
+The stock and fork examples load the catalog at startup with backend v0.3.3 or later. Remove the old
+OpenUI text from MCP_CHAT_SYSTEM. In a host app, use chat.LoadOpenUI
+and set RunnerConfig.OpenUI or TurnSetup.OpenUI for compatible clients.
+The runner offers find_ui to load signatures on demand. For a model without
+tools use `node examples/chat/vue/prompt.mjs /tmp/chat-openui.json` as a
+standalone system prompt instead. For the SDK's alternative Col-rooted catalog use
 `.chatOpenUI(library: ChatOpenUI.intelligent)` and generate the prompt
 from that library's spec.
 
