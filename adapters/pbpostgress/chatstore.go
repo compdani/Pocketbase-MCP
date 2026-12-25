@@ -975,9 +975,13 @@ func chatRetryableTxError(err error) bool {
 // re-run from scratch: it locks its rows again and re-reads them, so a retry
 // observes the winner's state instead of replaying a stale decision.
 func (s *ChatStore) chatRunTx(fn func(core.App) error) error {
+	return runTxRetry(s.app, fn)
+}
+
+func runTxRetry(app core.App, fn func(core.App) error) error {
 	var err error
 	for attempt := 0; attempt < chatMaxTxAttempts; attempt++ {
-		err = s.app.RunInTransaction(fn)
+		err = app.RunInTransaction(fn)
 		if err == nil || !chatRetryableTxError(err) {
 			return err
 		}

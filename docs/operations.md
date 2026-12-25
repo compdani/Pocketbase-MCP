@@ -5,13 +5,13 @@ Deploying and running the module. How it works is in
 
 ## Pinned versions
 
-Updated 2026-12-17.
+Updated 2026-12-25.
 
 | Item | Pin |
 |---|---|
 | Root module | `github.com/compdani/pocketbase-mcp`, standard library only, `go 1.26` |
 | PocketBase | The [compdani/PocketBase](https://github.com/compdani/PocketBase/releases/tag/v0.1.0) fork `v0.1.0` (upstream `v0.43.0`), through `replace ganigeorgiev.com/pocketbase/pocketbase => github.com/compdani/PocketBase v0.1.0`, with `ganigeorgiev.com/pocketbase/dbx v1.14.0`. Required by `adapters/pocketbase` and `examples/stock`. `auth/stockoauth` still builds against upstream `v0.41.1`. |
-| Fork | [`github.com/compdani/pb-postgress v0.41.8`](https://github.com/compdani/pb-postgress/releases/tag/v0.41.8), required directly (its own module path, no `replace`), with `ganigeorgiev.com/pocketbase/dbx v1.14.0`. Includes the dashboard extension page hooks. PostgreSQL only. |
+| Fork | [`github.com/compdani/pb-postgress v0.42.0`](https://github.com/compdani/pb-postgress/releases/tag/v0.42.0), required directly (its own module path, no `replace`), with `ganigeorgiev.com/pocketbase/dbx v1.14.0`. Includes the dashboard extension page hooks. PostgreSQL only. |
 | Go toolchain | `go1.26.5`. Modules that depend on PocketBase (adapters, `auth/stockoauth`, examples) declare `go 1.27` and switch to `go1.27.0` automatically. |
 | Databases tested | SQLite (PocketBase fork), PostgreSQL 14 (pb-postgress). pb-postgress no longer supports MySQL. |
 
@@ -194,17 +194,17 @@ The root module and the submodules (`auth/stockoauth`, `adapters/pocketbase`,
    `replace` for this repo goes in a submodule's `go.mod`: Go ignores a
    dependency's replaces, so another module would fail to build.
 2. Run the tests above, then commit.
-3. `sh scripts/release-tags.sh v0.3.4` checks the requires, runs
+3. `sh scripts/release-tags.sh v0.3.5` checks the requires, runs
    `scripts/test-go.sh` and creates the tags
-   `v0.3.4`, `auth/stockoauth/v0.3.4`, `adapters/pocketbase/v0.3.4` and
-   `adapters/pbpostgress/v0.3.4` on that commit. It prints the push command.
+   `v0.3.5`, `auth/stockoauth/v0.3.5`, `adapters/pocketbase/v0.3.5` and
+   `adapters/pbpostgress/v0.3.5` on that commit. It prints the push command.
    Stop if the script fails; no release tags have been created. Chain the
    script and pushes with `&&` so a failed check also stops the pushes:
 
    ```sh
-   sh scripts/release-tags.sh v0.3.4 &&
+   sh scripts/release-tags.sh v0.3.5 &&
      git push origin master &&
-     git push origin v0.3.4 auth/stockoauth/v0.3.4 adapters/pocketbase/v0.3.4 adapters/pbpostgress/v0.3.4
+     git push origin v0.3.5 auth/stockoauth/v0.3.5 adapters/pocketbase/v0.3.5 adapters/pbpostgress/v0.3.5
    ```
 4. After pushing, `GOWORK=off go mod tidy` in each submodule records the
    root's checksum in its `go.sum` (a follow-up commit).
@@ -292,6 +292,22 @@ still imports the old path ends up with two copies of the fork.
    `X-Forwarded-Proto: https`. The issuer no longer falls back to the
    Application URL: apps that share a database and sign in on one main app
    must set **Sign-in app URL**.
+
+## Moving a pb-postgress app to fork v0.42.0
+
+From v0.3.5, `adapters/pbpostgress` requires pb-postgress v0.42.0. Coming from
+v0.41.7 or earlier, do the steps above first. The adapter's API doesn't change,
+but review the app's own code (the fork's
+[API changelog](https://github.com/compdani/pb-postgress/blob/v0.42.0/docs/api-changelog-v0.42.0.md)
+has the details):
+
+1. **Lock rows you read and then update.** Write transactions now run in
+   parallel. A transaction that computes a new value from a record must fetch it
+   with `core.LockForUpdate`, or a parallel one can overwrite the change. The
+   adapter's own chat and provider stores already handle this.
+2. **Raw SQL:** pass `string(b)`, not `[]byte`, into text and JSON columns.
+3. **Check PostgreSQL's `max_connections`.** Each app instance can open up to 32
+   write connections in addition to `DataMaxOpenConns`.
 
 ## Moving the PocketBase adapter to the compdani/PocketBase fork
 

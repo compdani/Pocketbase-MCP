@@ -3,8 +3,8 @@ module example/fork
 go 1.27.0
 
 require (
-	github.com/compdani/pb-postgress v0.41.8
-	github.com/compdani/pocketbase-mcp v0.3.4
+	github.com/compdani/pb-postgress v0.42.0
+	github.com/compdani/pocketbase-mcp v0.3.5
 	github.com/compdani/pocketbase-mcp/adapters/pbpostgress v0.0.0
 )
 

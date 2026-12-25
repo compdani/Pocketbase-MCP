@@ -387,7 +387,9 @@ func (s *ProviderStore) SaveCredentials(ctx context.Context, scope catalog.Scope
 	if err != nil {
 		return err
 	}
-	return s.app.RunInTransaction(func(tx core.App) error {
+	// Parallel first saves race on the unique index; the retry updates the
+	// winner's row.
+	return runTxRetry(s.app, func(tx core.App) error {
 		col, err := chatCollection(tx, s.auth)
 		if err != nil {
 			return err
@@ -459,7 +461,13 @@ func (s *ProviderStore) SaveSetting(ctx context.Context, scope catalog.Scope, ke
 	if err != nil {
 		return err
 	}
-	return s.app.RunInTransaction(func(tx core.App) error {
+	// Parallel first saves race on the unique index; the retry updates the
+	// winner's row.
+	return runTxRetry(s.app, s.saveSettingTx(key, raw))
+}
+
+func (s *ProviderStore) saveSettingTx(key string, raw json.RawMessage) func(core.App) error {
+	return func(tx core.App) error {
 		col, err := chatCollection(tx, s.settings)
 		if err != nil {
 			return err
@@ -482,7 +490,7 @@ func (s *ProviderStore) SaveSetting(ctx context.Context, scope catalog.Scope, ke
 		}
 		rec.Set(providerFieldUpdatedAt, chatTime(time.Now()))
 		return tx.Save(rec)
-	})
+	}
 }
 
 func (s *ProviderStore) HostID(ctx context.Context, scope catalog.Scope) (string, error) {
@@ -498,7 +506,13 @@ func (s *ProviderStore) HostID(ctx context.Context, scope catalog.Scope) (string
 		return "", err
 	}
 	hostID = newHostID()
-	if err := s.SaveSetting(ctx, scope, "hostId", hostID); err != nil {
+	raw, err := json.Marshal(hostID)
+	if err != nil {
+		return "", err
+	}
+	// Not SaveSetting: its retry would overwrite the ID a concurrent first use
+	// already returned.
+	if err := s.app.RunInTransaction(s.saveSettingTx("hostId", raw)); err != nil {
 		// A concurrent first use may have won the unique key. Prefer the
 		// stored value over returning a spurious startup failure.
 		var existing string

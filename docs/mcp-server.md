@@ -49,7 +49,7 @@ Two adapters implement that interface:
 | Adapter | Host | OAuth |
 |---|---|---|
 | `adapters/pocketbase` | PocketBase through the [compdani/PocketBase](https://github.com/compdani/PocketBase/releases/tag/v0.1.0) fork v0.1.0 (upstream v0.43.0, path `ganigeorgiev.com/pocketbase/pocketbase`) | Reuses the fork's own OAuth2 server (native mode) |
-| `adapters/pbpostgress` | The [pb-postgress](https://github.com/compdani/pb-postgress/releases/tag/v0.41.8) fork v0.41.8 (path `github.com/compdani/pb-postgress`) | Reuses the fork's own OAuth2 server (native mode) |
+| `adapters/pbpostgress` | The [pb-postgress](https://github.com/compdani/pb-postgress/releases/tag/v0.42.0) fork v0.42.0 (path `github.com/compdani/pb-postgress`) | Reuses the fork's own OAuth2 server (native mode) |
 
 Both adapters run on a fork:
 

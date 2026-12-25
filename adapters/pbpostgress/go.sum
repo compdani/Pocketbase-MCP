@@ -5,10 +5,8 @@ ganigeorgiev.com/pocketbase/dbx v1.14.0/go.mod h1:QefEiWbbE/YoSipLGg33FbNc/GAX/2
 github.com/asaskevich/govalidator v0.0.0-20200108200545-475eaeb16496/go.mod h1:oGkLhpf+kjZl6xBf758TQhh5XrAeiJv/7FRz/2spLIg=
 github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2 h1:DklsrG3dyBCFEj5IhUbnKptjxatkF07cF2ak3yi77so=
 github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2/go.mod h1:WaHUgvxTVq04UNunO+XhnAqY/wQc+bxr74GqbsZ/Jqw=
-github.com/compdani/pb-postgress v0.41.8 h1:RLRfTFcYhBm1TcBXkq7HOQrr2cIyxRaOvHzoUbqu4fw=
-github.com/compdani/pb-postgress v0.41.8/go.mod h1:o1RO63oT0me8SJ/evEU5+mrVl0X7ijaXYBhFs6iKJ6Y=
-github.com/compdani/pocketbase-mcp v0.3.4 h1:ET+fSm1aV2R0+2qy0zPLjRlggeoCxQL5dUYYqyYyUBc=
-github.com/compdani/pocketbase-mcp v0.3.4/go.mod h1:9g2yX6eHx6fQIrZ+qiFZW4ycyZWh+/qn2CrUBTRZTGM=
+github.com/compdani/pb-postgress v0.42.0 h1:Fnu7ZGANB9cN7Q3rVdhtqQfcgWAhUW11H1l56D1VSZc=
+github.com/compdani/pb-postgress v0.42.0/go.mod h1:o1RO63oT0me8SJ/evEU5+mrVl0X7ijaXYBhFs6iKJ6Y=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
