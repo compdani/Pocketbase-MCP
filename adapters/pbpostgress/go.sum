@@ -7,6 +7,8 @@ github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2 h1:DklsrG3d
 github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2/go.mod h1:WaHUgvxTVq04UNunO+XhnAqY/wQc+bxr74GqbsZ/Jqw=
 github.com/compdani/pb-postgress v0.42.0 h1:Fnu7ZGANB9cN7Q3rVdhtqQfcgWAhUW11H1l56D1VSZc=
 github.com/compdani/pb-postgress v0.42.0/go.mod h1:o1RO63oT0me8SJ/evEU5+mrVl0X7ijaXYBhFs6iKJ6Y=
+github.com/compdani/pocketbase-mcp v0.3.5 h1:j2KOAeQgi02ZV+6wzKGdH6deSjNdsgKEQok0dIZ/Xeg=
+github.com/compdani/pocketbase-mcp v0.3.5/go.mod h1:9g2yX6eHx6fQIrZ+qiFZW4ycyZWh+/qn2CrUBTRZTGM=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
